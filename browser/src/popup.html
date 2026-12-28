@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Zap</title>
+  <link rel="stylesheet" href="popup.css">
+  <script defer src="policy.js"></script>
+  <script defer src="sponsor-toggle.js"></script>
+  <script defer src="popup.js"></script>
+</head>
+<body>
+  <header><img src="icons/32.png" width="26" height="26" alt=""><h1>Zap</h1><span id="status">Checking…</span></header>
+  <main hidden id="panel">
+    <div id="site"></div>
+    <button id="toggle"></button>
+    <p id="scope">Site pause applies only to this extension. Desktop blocks stay active.</p>
+    <p id="syncStatus" role="status"></p>
+    <h2>Rules for this site</h2>
+    <div id="rules"></div>
+    <button hidden id="reload">Reload this tab to apply changes</button>
+  </main>
+  <section id="sponsors"></section>
+  <p id="message" role="status"></p>
+</body>
+</html>

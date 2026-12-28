@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Zap</string>
+<key>CFBundleIdentifier</key><string>personal.zap.desktop</string>
+<key>CFBundleIconFile</key><string>Zap</string>
+<key>CFBundleName</key><string>Zap</string>
+<key>CFBundleDisplayName</key><string>Zap</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.7.0</string>
+<key>CFBundleVersion</key><string>8</string>
+<key>LSMinimumSystemVersion</key><string>14.8.9</string>
+<key>LSUIElement</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>NSAccessibilityUsageDescription</key><string>Inspect one element when you arm Zap and right-click it.</string>
+</dict></plist>

@@ -1,0 +1,28 @@
+# Dedicated ad delivery, rendering and auction services. These are network
+# rules, not evidence that each service is used by a particular desktop app.
+s.nitropay.com
+overwolf-d.openx.net
+rtb.openx.net
+ads.pubmatic.com
+openbid.pubmatic.com
+hbopenbid.pubmatic.com
+sshowads.pubmatic.com
+showads.pubmatic.com
+fastlane.rubiconproject.com
+prebid-server.rubiconproject.com
+prebid-a.rubiconproject.com
+video-ads.rubiconproject.com
+prebid.adnxs.com
+secure.adnxs.com
+ib.adnxs.com
+ssb-us.smartadserver.com
+ad.adsrvr.org
+direct.adsrvr.org
+ad.doubleclick.net
+googleads.g.doubleclick.net
+pubads.g.doubleclick.net
+securepubads.g.doubleclick.net
+pagead2.googlesyndication.com
+tpc.googlesyndication.com
+imasdk.googleapis.com
+www.googletagservices.com

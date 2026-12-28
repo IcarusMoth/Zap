@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Zap</title>
+    <welcome file="welcome.rtf"/>
+    <conclusion file="conclusion.rtf"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="14.8.9"/>
+        </allowed-os-versions>
+    </volume-check>
+    <choices-outline>
+        <line choice="default">
+            <line choice="personal.zap.suite"/>
+        </line>
+    </choices-outline>
+    <choice id="default" title="Zap"/>
+    <choice id="personal.zap.suite" visible="false" title="Zap and browser add-ons">
+        <pkg-ref id="personal.zap.suite"/>
+    </choice>
+    <pkg-ref id="personal.zap.suite">
+        <must-close>
+            <app id="personal.zap.desktop"/>
+            <app id="personal.zap.safari"/>
+        </must-close>
+    </pkg-ref>
+    <pkg-ref id="personal.zap.suite" auth="none" version="0.7.0" onConclusion="none">Zap.pkg</pkg-ref>
+</installer-gui-script>

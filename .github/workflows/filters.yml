@@ -1,0 +1,52 @@
+name: Refresh ad filters
+on:
+  schedule:
+    - cron: '37 5 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: zap-daily-filters
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.repository == 'IcarusMoth/Zap' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the scheduled public revision
+        run: |
+          case "${#GITHUB_SHA}" in
+            64) git init -q --object-format=sha256 ;;
+            40) git init -q --object-format=sha1 ;;
+            *) exit 1 ;;
+          esac
+          git remote add origin https://github.com/IcarusMoth/Zap.git
+          git fetch --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Test generators and validate updated lists
+        run: |
+          python3 -B shared/test_refresh_feed.py
+          python3 -B shared/refresh_feed.py --output dist/Zap-filters.zip
+          go build -trimpath -o "$RUNNER_TEMP/zap-sign" tools/updates/main.go
+      - name: Sign filter data
+        env:
+          ZAP_FILTER_SEED: ${{ secrets.ZAP_FILTER_SEED }}
+        run: '"$RUNNER_TEMP/zap-sign" -mode filters -assets dist'
+      - name: Publish the ZIP before its signed manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view zap-filters --json isPrerelease --jq .isPrerelease > "$RUNNER_TEMP/preview"; then
+            grep -qx true "$RUNNER_TEMP/preview"
+            gh release upload zap-filters dist/Zap-filters.zip --clobber
+            gh release upload zap-filters dist/Zap-filters.json --clobber
+          else
+            gh release create zap-filters --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Daily filters" --notes "Signed hostname lists and attribution for automatic updates." \
+              dist/Zap-filters.zip dist/Zap-filters.json
+          fi

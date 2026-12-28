@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Zap · Setup</title>
+<style>
+:root {color-scheme:dark; background:#080809; color:#f8f8fa; font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+* {box-sizing:border-box}
+body {margin:auto; padding:clamp(16px,5vw,56px) 18px 60px; max-width:760px}
+header,summary,.path,nav {display:flex; align-items:center; gap:12px}
+header {font-weight:650; letter-spacing:-.03em}
+svg {width:30px; height:30px}
+small,summary span,footer {font-size:13px; color:#acacb4; font-weight:400; letter-spacing:0}
+nav {gap:2px; margin-left:auto; background:#1c1c1f; padding:3px; border-radius:12px}
+button {font:inherit; font-size:14px; font-weight:550; color:#dedee3; background:transparent; border:0; padding:6px 13px; border-radius:9px; cursor:pointer}
+button:hover {background:#343438}
+button[aria-pressed=true],.copy {background:#f7f7f8; color:#101014}
+.copy:hover {background:#d9d9de}
+h1 {font-size:clamp(32px,6vw,46px); line-height:1.1; letter-spacing:-.045em; margin:42px 0 12px}
+h2 {margin:34px 0 14px; font-size:22px; letter-spacing:-.03em}
+p,li {color:#c5c5cd; margin:8px 0}
+ol {padding-left:1.4em}
+li {padding-left:4px}
+strong {font-weight:580; color:#fff}
+details {border:1px solid #2c2c31; background:#111113; border-radius:18px; margin:10px 0; padding:0 20px}
+details[open] {padding-bottom:12px}
+summary {font-weight:600; font-size:17px; cursor:pointer; padding:16px 0; list-style:none}
+summary::-webkit-details-marker {display:none}
+summary::after {content:"+"; margin-left:auto; color:#ccc; font-size:20px; font-weight:400}
+details[open] summary::after {content:"−"}
+.path {padding:12px; background:#060607; border-radius:12px; margin:14px 0}
+code {font:14px/1.6 ui-monospace,Consolas,monospace; overflow-wrap:anywhere; color:#efeff4; user-select:all}
+.path code {flex:1; min-width:0}
+footer {margin-top:32px; border-top:1px solid #2c2c31; padding-top:14px}
+[hidden], html[data-os=mac] .win, html[data-os=win] .mac {display:none}
+@media(max-width:470px) {header small {display:none} summary {flex-wrap:wrap; gap:7px} .path {flex-wrap:wrap} details {padding:0 14px}}
+</style>
+</head>
+<body>
+<header>
+<svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M18.3 2 5.6 17.7c-.7.9-.2 2 1 2h7.6l-1.6 9.1c-.2 1.2 1.2 1.7 2 .7L27 13.8c.7-.9.1-2-1-2h-7.5L20.2 3c.2-1.3-1.1-1.8-1.9-1Z"/></svg>
+Zap <small>0.7.0</small>
+<nav aria-label="Platform" hidden><button data-os="mac">macOS</button><button data-os="win">Windows</button></nav>
+</header>
+<main>
+<h1>Set up protection</h1>
+<p class="mac">Open <strong>Zap</strong> in <code>~/Applications</code>. Select the lightning bolt in the menu bar.</p>
+<p class="win">Open <strong>Zap</strong> from Start. Right-click the lightning bolt in the notification area. Check the hidden icons if needed.</p>
+<details>
+<summary>System protection <span>Startup and Live DNS</span></summary>
+<p>Choose <strong>Automatic protection → Maximum</strong>, review the hosts and approve the change to block listed domains for all users. These mappings stay active when you quit Zap.</p>
+<p class="mac">Choose <strong>Launch at login</strong>. In <strong>Automatic protection → Live DNS</strong>, turn on <strong>Start Live DNS with Zap</strong> and approve the helper. If you updated Zap, choose <strong>Repair</strong> if shown.</p>
+<p class="mac">For right-click inspection, choose <strong>Enable element inspection</strong> if shown. In macOS Accessibility, enable the installed Zap. If an old grant is still listed, remove that entry and add <code>~/Applications/Zap.app</code> again.</p>
+<p class="win">Choose <strong>Startup → Enable both</strong> and approve the Windows prompt. Reopen Startup and check for <strong>Running</strong>. After an upgrade you may need <strong>Reauthorize live DNS</strong>.</p>
+<p>Live DNS forwards normal lookups to your existing DNS servers. Use a standard personal network<span class="win"> with a single eligible IPv4 adapter</span>. Leave Live DNS off for a VPN, custom DNS or a managed network. Quitting Zap stops the session. Restart apps with cached connections.</p>
+</details>
+<h2>Browser add-ons</h2>
+<p>Enable Zap in each profile you use. Open the desktop app once to connect shared rules. Keep the installed files in place.</p>
+<details open>
+<summary>Chrome and Edge <span>123 or later</span></summary>
+<ol>
+<li>Enter <code>chrome://extensions</code> or <code>edge://extensions</code> in the address bar.</li>
+<li>Turn on <strong>Developer mode</strong>. Choose <strong>Load unpacked</strong>.</li>
+<li>Select the <strong>Chromium</strong> folder below. <span class="mac">Press <strong>⌘⇧G</strong> in the folder chooser and paste the path.</span><span class="win">Paste the path in the folder chooser’s address bar.</span></li>
+</ol>
+<div class="path mac"><code>~/Applications/Zap Setup/Add-ons/Chromium</code></div>
+<div class="path win"><code>%LOCALAPPDATA%\Programs\Zap\Add-ons\Chromium</code></div>
+<p>Already using this folder? Select <strong>Reload</strong> on the extension. If another folder already provides Zap 0.7.0, keep using it. Replacing a legacy copy can change its extension ID and disconnect your saved rules. Avoid loading a second copy.</p>
+</details>
+<details>
+<summary>Firefox Developer Edition <span>144 or later</span></summary>
+<p>Use a development profile configured to accept unsigned add-ons. In <strong>Add-ons and themes</strong>, use the gear menu and choose <strong>Install Add-on From File…</strong>. Select the XPI, approve installation and grant website access.</p>
+<div class="path mac"><code>~/Applications/Zap Setup/Add-ons/Zap-Firefox.xpi</code></div>
+<div class="path win"><code>%LOCALAPPDATA%\Programs\Zap\Add-ons\Zap-Firefox.xpi</code></div>
+</details>
+<details class="mac">
+<summary>Safari <span>18 or later for YouTube</span></summary>
+<ol>
+<li>Open <strong>Zap for Safari</strong> in <code>~/Applications</code>.</li>
+<li>In Safari, select <strong>Settings → Advanced → Show features for web developers</strong>. Under <strong>Developer</strong>, choose <strong>Allow unsigned extensions</strong> if you accept that this permits all unsigned extensions for this session. Repeat this setting after quitting Safari.</li>
+<li>In <strong>Settings → Extensions</strong>, enable <strong>Zap for Safari</strong> and <strong>Zap for YouTube</strong>. Allow the latter on the requested YouTube sites.</li>
+<li>Return to the companion app and check both switches. Use <strong>Reload rules</strong> to refresh filtering.</li>
+</ol>
+</details>
+<h2>Check your setup</h2>
+<p>Reload open pages. On an ordinary website, open the Zap extension and check the filtering and sync status. <span class="mac">In Safari, use the companion app to check extension status.</span> To fix a missed desktop item, choose <strong>Arm Zap</strong> and right-click it within 15 seconds.</p>
+<details>
+<summary>YouTube skips <span>Optional</span></summary>
+<p>In the Zap desktop app, turn on paid sponsorships, creator promotions or both. Connected browsers use labeled chapters locally. Open the Zap toolbar popup<span class="mac"> or Zap for YouTube in Safari</span> and choose <strong>Allow SponsorBlock</strong> if prompted to add community timestamps. This service receives your IP address and a four-character video hash prefix.</p>
+</details>
+<details>
+<summary>Pause or remove Zap</summary>
+<p>For a broken site, check <strong>Exceptions</strong> and the browser’s site controls. To uninstall, first disable automatic protection and remove any persistent host mappings you added. Remove the extensions from each browser.</p>
+<p class="mac">Turn off automatic Live DNS, remove the DNS helper and disable login launch in Zap. Quit both apps and remove Zap, Zap for Safari and Zap Setup from <code>~/Applications</code>. Remove only <code>com.zap.desktop.json</code> from the NativeMessagingHosts folders under Google/Chrome, Microsoft Edge and Mozilla in <code>~/Library/Application Support</code>.</p>
+<p class="win">Turn off Live DNS and sign-in launch in <strong>Startup</strong>. Quit Zap, uninstall it in Windows Settings and approve removal of its DNS task if prompted.</p>
+</details>
+</main>
+<footer>Zap 0.7.0 · Offline setup guide</footer>
+<script>
+const platforms = document.querySelectorAll('button[data-os]');
+function showPlatform(platform) {
+  document.documentElement.dataset.os = platform;
+  for (const b of platforms) b.setAttribute('aria-pressed', String(b.dataset.os === platform));
+}
+for (const b of platforms) b.onclick = () => showPlatform(b.dataset.os);
+showPlatform(/Win/i.test(navigator.platform) ? 'win' : 'mac');
+document.querySelector('nav').hidden = false;
+if (navigator.clipboard && navigator.clipboard.writeText) {
+  for (const box of document.querySelectorAll('.path')) {
+    const b = document.createElement('button');
+    const path = box.querySelector('code').textContent;
+    b.className = 'copy';
+    b.textContent = 'Copy path';
+    b.setAttribute('aria-live','polite');
+    b.onclick = async () => {
+      try {await navigator.clipboard.writeText(path); b.textContent = 'Copied'}
+      catch {b.textContent = 'Select text'}
+      setTimeout(() => b.textContent = 'Copy path', 1800);
+    };
+    box.append(b);
+  }
+}
+</script>
+</body>
+</html>

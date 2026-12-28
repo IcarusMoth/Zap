@@ -1,0 +1,27 @@
+:root{color-scheme:dark;font:13px/1.46 system-ui,sans-serif;background:#090909;color:#fafafa}
+body{box-sizing:border-box;margin:0;width:330px;background:radial-gradient(ellipse at top left,#222,#090909 80%);padding:19px}
+header,.row{display:flex;align-items:center;gap:9px}
+header{margin-bottom:18px}
+h1,h2,p{margin:0}
+h1{font-size:21px;letter-spacing:-.7px;font-weight:650}
+h2{font-size:14px;font-weight:600;margin:19px 0 9px}
+#status{color:#c2c2c2;margin-left:auto;font-size:12px}
+#site{font-weight:550;font-size:16px;letter-spacing:-.3px;overflow-wrap:anywhere;margin-bottom:12px}
+button{border-radius:20px;border:1px solid #444;background:linear-gradient(180deg,#272727,#181818);color:white;font:inherit;cursor:pointer;font-weight:550;padding:8px 14px}
+button:hover{filter:brightness(1.25)}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible{outline:2px solid white;outline-offset:2px}
+#toggle,#reload{width:100%}
+#toggle{background:linear-gradient(180deg,#fff,#dedede);color:#111;border:0;padding:10px}
+#reload{margin-top:15px}
+p{color:#bababa;font-size:12px}
+#scope,#message:not(:empty){margin-top:10px}
+#rules{max-height:200px;overflow:auto}
+.row{border-top:1px solid #333;justify-content:space-between;padding:8px 0}
+code{overflow-wrap:anywhere;font-size:11.5px}
+.row button{padding:6px 11px;font-size:12px}
+#sponsors{border-top:1px solid #333;margin-top:18px;padding-top:14px}
+#sponsors h2{margin:0 0 7px}
+#sponsors p{margin-top:6px}
+#paidStatus,#creatorStatus{color:white;font-size:13px;font-weight:500}
+#sponsorGrant{margin-top:10px;width:100%}

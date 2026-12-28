@@ -1,0 +1,59 @@
+# Local build trees, test profiles, caches and packaged releases
+.build/
+build/
+dist/
+DerivedData/
+node_modules/
+__pycache__/
+*.py[cod]
+*.dSYM/
+*.pdb
+*.obj
+*.o
+*.exe
+*.pkg
+*.xpi
+*.app/
+*.appex/
+
+# Secrets stay outside Git. Keep the public Chromium extension identity.
+.env
+.env.*
+!.env.example
+*.key
+!browser/chromium-public.key
+*.pem
+*.p12
+*.pfx
+*.p8
+*.seed
+*.mobileprovision
+*.provisionprofile
+.zap-release-keys/
+.zap-github/
+
+# Device-local Zap data
+browser-rules.json
+learned-dns.txt
+learned-hosts.txt
+desktop-hosts.txt
+shared-hosts.txt
+exceptions.txt
+sponsor-mode.txt
+safari-rules.json
+
+# Local tools and operating systems
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+xcuserdata/
+*.xcuserstate
+.vs/
+.idea/
+.vscode/
+.codex/
+.agents/
+# Local research and verification notes
+/Verification.md
+/Ad-*.md

@@ -1,0 +1,104 @@
+#import <Cocoa/Cocoa.h>
+#import <WebKit/WebKit.h>
+
+// Exercise the packaged JavaScript in separate WebKit worlds. No window,
+// profile, player requests, media files or navigation to a real site.
+@interface PlayerCheck : NSObject <WKNavigationDelegate>
+@end
+
+@implementation PlayerCheck
+- (void)webView:(WKWebView *)view didFinishNavigation:(WKNavigation *)navigation {
+    NSString *test =
+        @"const main = document.querySelector('video');"
+         "const player = main.parentElement;"
+         "const assert = (condition, msg) => { if (!condition) throw Error(msg); };"
+         "assert(!('adSlots' in ytInitialPlayerResponse) && !('playerAds' in ytInitialPlayerResponse)"
+         " && !('adPlacements' in ytInitialPlayerResponse), 'initial response');"
+         "assert(ytInitialPlayerResponse.videoDetails.videoId === 'test', 'video data');"
+         "assert(!JSON.parse('{\"videoDetails\":{},\"playerAds\":[]}').playerAds, 'player JSON');"
+         "assert(JSON.parse('{\"playerAds\":[]}').playerAds, 'unrelated JSON');"
+         "assert(!main.muted && !main.style.opacity, 'normal playback');"
+         "player.classList.add('ad-showing');"
+         "await Promise.resolve();"
+         "assert(main.muted && main.style.opacity === '0' && main.playbackRate === 1, 'ad fallback');"
+         "player.classList.remove('ad-showing');"
+         "await Promise.resolve();"
+         "assert(!main.muted && !main.style.opacity && main.playbackRate === 1, 'restoration');"
+         "const chapters=[[0,'Intro'],[80,'Paid promotion'],[102,'Explanation']].map(([start,title])=>"
+         "({chapterRenderer:{timeRangeStartMillis:start*1000,title:{simpleText:title}}}));"
+         "window.ytInitialData={currentVideoEndpoint:{watchEndpoint:{videoId:'zap-test-00'}},playerOverlays:"
+         "{playerOverlayRenderer:{playerBar:{multiMarkersPlayerBarRenderer:{markersMap:[{key:'DESCRIPTION_CHAPTERS',value:{chapters}}]}}}}};"
+         "return true;";
+    [view callAsyncJavaScript:test arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld
+        completionHandler:^(id result, NSError *error) {
+            if (error || ![result isEqual:@YES]) {
+                NSLog(@"Player check failed: %@", error);
+                exit(2);
+            }
+            NSString *sponsors =
+                @"const video=document.querySelector('video');"
+                 "Object.defineProperties(video,{duration:{value:300},paused:{value:false},"
+                 "currentTime:{value:21,writable:true}});"
+                 "video.dispatchEvent(new Event('playing'));"
+                 "for(let n=0;n<20&&video.currentTime!==40;n++) await new Promise(r=>setTimeout(r,10));"
+                 "if(video.currentTime!==40)return false;"
+                 "video.currentTime=82;video.dispatchEvent(new Event('timeupdate'));"
+                 "return video.currentTime===102;";
+            [view callAsyncJavaScript:sponsors arguments:@{} inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld
+              completionHandler:^(id ok, NSError *problem) {
+                if (problem || ![ok isEqual:@YES]) {
+                    NSLog(@"Sponsor check failed: %@", problem);
+                    exit(2);
+                }
+                puts("PASS WebKit player filtering, unrelated JSON, playback restoration, opt-in sponsor seeking and labeled chapter skipping.");
+                exit(0);
+              }];
+        }];
+}
+@end
+
+int main(int argc, const char *argv[]) {
+    @autoreleasepool {
+        if (argc != 2) return 1;
+        [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyProhibited];
+        WKWebViewConfiguration *config = [WKWebViewConfiguration new];
+        config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
+        NSString *path = @(argv[1]);
+        NSData *data = [NSData dataWithContentsOfFile:[path stringByAppendingPathComponent:@"manifest.json"]];
+        NSDictionary *manifest = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        for (NSDictionary *script in manifest[@"content_scripts"]) {
+          for (NSString *name in script[@"js"]) {
+            NSString *file = [path stringByAppendingPathComponent:name];
+            NSString *source = [NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:nil];
+            if (!source) return 1;
+            // Supply the host and synthetic segment message for this view only.
+            // No SponsorBlock connection, website load or live video.
+            NSString *wrapped = [NSString stringWithFormat:
+                @"((location) => {\n%@\n})({protocol:'https:',hostname:'www.youtube.com',"
+                 "href:'https://www.youtube.com/watch?v=zap-test-00'});", source];
+            if ([name isEqual:@"sponsor-player.js"]) {
+                wrapped = [@"globalThis.browser={storage:{local:{get:async()=>({sponsorMode:'on'})},"
+                           "onChanged:{addListener(){}}},runtime:{sendMessage:async m=>"
+                           "m.kind==='sponsorStatus'?{mode:'on',desktop:'on'}:"
+                           "m.kind==='sponsorSegments'&&m.id==='zap-test-00'&&m.mode==='on'?[[19,40,300]]:[]}};"
+                           stringByAppendingString:wrapped];
+            }
+            WKContentWorld *world = [script[@"world"] isEqual:@"MAIN"] ?
+                WKContentWorld.pageWorld : WKContentWorld.defaultClientWorld;
+            [config.userContentController addUserScript:[[WKUserScript alloc]
+                initWithSource:wrapped injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                forMainFrameOnly:NO inContentWorld:world]];
+          }
+        }
+        __attribute__((objc_precise_lifetime)) PlayerCheck *delegate = [PlayerCheck new];
+        __attribute__((objc_precise_lifetime)) WKWebView *view = [[WKWebView alloc]
+            initWithFrame:NSMakeRect(0, 0, 480, 320) configuration:config];
+        view.navigationDelegate = delegate;
+        [view loadHTMLString:
+            @"<!doctype html><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; script-src 'unsafe-inline'\">"
+             "<script>var ytInitialPlayerResponse={videoDetails:{videoId:'test'},adSlots:[],adPlacements:[],playerAds:[]};</script>"
+             "<div id='movie_player'><video class='html5-main-video'></video></div>" baseURL:nil];
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:25]];
+        return 3;
+    }
+}

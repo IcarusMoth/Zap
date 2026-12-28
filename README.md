@@ -1,0 +1,118 @@
+# Zap 0.7.0
+
+Zap blocks ad requests in desktop apps and browsers. It includes Live DNS, manual element selection, browser filtering and optional YouTube sponsorship skipping.
+
+[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.0/Zap-0.7.0-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.0/Zap-0.7.0-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
+
+Both installers include the desktop app and add-ons for Chrome, Edge and Firefox Developer Edition. The Mac package also includes Zap for Safari. Neither installer has a commercial platform signature. The Mac apps use local signatures. Enable protection and grant browser permissions after installation.
+
+| System | Open the setup guide |
+|---|---|
+| macOS 14.8.9 or later on Apple Silicon or Intel | `~/Applications/Zap Setup/Browser-Setup.html` |
+| Windows 10 or 11 x64 | Start → Zap → Zap Browser Setup |
+
+## Automatic updates
+
+Install 0.7.0 or later once. Earlier versions cannot fetch updates. Use **Updates** in the menu bar or tray to check now or turn automatic updates off. By default Zap checks at launch and about every 12 hours. It downloads updates from this public repository without a GitHub account.
+
+- **Filters** refresh daily on GitHub. Zap verifies the signature, checks the archive and updates the running resolver without restarting it. Chrome, Edge and Firefox Developer Edition sync hostname changes. Safari receives additional exact hosts. Changes to existing administrator-approved hosts-file entries still require approval.
+- **App updates** install automatically on supported per-user installations when Zap can exit safely. Portable Windows copies offer an installer. The OS can ask for DNS helper or Accessibility approval. Browser permission prompts still apply. Reload unpacked extensions and approve updated Firefox add-ons as needed.
+- **Privacy** — GitHub receives ordinary HTTPS requests for public release files, including the connecting IP address. Zap sends no browsing history, detected hosts, user rules, account name or installation ID to GitHub. Daily filter refreshes use public upstream lists.
+
+See [update verification and release instructions](tools/updates/README.md).
+
+## YouTube skips
+
+**Paid sponsorships** and **Creator promotions** are separate desktop switches. Open the Zap home window or choose **YouTube skips** from the Mac menu bar. On Windows use Open Zap or the tray menu. Each switch controls every connected browser on this computer. Both start off on a new installation.
+
+Zap uses creator-labeled chapters locally and community timestamps when available. Use **Allow SponsorBlock** in the extension popup if requested and reload existing YouTube tabs. The optional service receives a four-character video hash prefix and your IP address. See [YouTube skips and coverage](browser/Sponsors.md).
+
+## Other protection features
+
+- **Shared learning** connects Zap to the Chrome, Edge and Firefox Developer Edition extensions installed under this computer account. Site selectors, fixed source patterns and Undo follow the same site across profiles. Only recognized ad hosts qualify for system blocking. Safari imports exact network rules and exceptions. Each computer has independent local storage. See the [sharing protocol and limits](dns/README.md).
+- **Automatic repair** checks DNS responsiveness, filtering and system routing, retries approved sessions and repairs missing browser registrations. The browser checks its static pack, learned rules and player registrations each minute while awake. The unpacked Chromium extension also tests a synthetic request in the compiled matcher. A warning means protection or sync needs attention. A disabled extension, a disabled login item or a revoked permission can require your approval.
+- **Verified blocks** require a confirmed rule. With Live DNS active the Mac picker also checks a real loopback answer. Windows checks the hosts record and local resolver. Browser rules are read back after writing. A verified rule alone cannot prove that the selected ad came from that host.
+- **Exceptions** apply to one exact hostname. Open **Automatic protection → Exceptions** on Mac or **Exceptions** in the Windows tray menu. Use a one-hour allowance or leave it in place until removed. Windows also offers 15 minutes. Existing Zap entries in the system hosts file require a permanent exception and administrator approval to remove or restore. Exact exceptions override Zap's network rules. Other subdomains, page hiding, covers and other blockers stay independent. Refresh the affected tab or app after sync.
+- **Adaptive detection** recognizes ad-delivery labels on regional and numbered servers. If two distinct numbered aliases under one parent point to known advertising infrastructure, the resolver can anticipate related ad servers in that family. It stores concrete matches locally.
+
+## Enable protection
+
+1. **Mac** — Open Zap in `~/Applications` and choose the lightning bolt → **Automatic protection…**. The installer supports both Apple Silicon and Intel. The standalone Mac ZIP is for Apple Silicon. **Windows** — Open Zap from Start and choose **Automatic protection** in the tray menu. If using the ZIP, extract it fully and open Zap.exe.
+2. **Maximum** selects 62,749 exact hostnames. The status line shows the active count. Use **Review hosts** to see the proposed names. Choose **Enable protection…**, **Expand protection…** or **Switch to maximum…** and approve the operating system request. The two smaller profiles contain 13,332 and 1,032 names. These counts overlap. Existing mappings are skipped.
+3. **Automatic startup** — On the Mac, choose **Launch at login…** from the bolt and **Automatic protection → Live DNS → Start Live DNS with Zap**. Approve the helper once. Keep the approved build in Applications. On Windows, choose **Startup… → Enable both…** from the tray icon. Approve the administrator prompt once. See [Windows DNS requirements and recovery](dns/windows/README.md). Live DNS uses its own Maximum list, independent of your hosts selection.
+4. Fully quit and reopen the affected apps to clear existing connections. Install the [Chrome, Edge or Firefox companion](browser/README.md) or [Safari content blocker](safari/README.md) separately in each desired profile. These can block individual requests and hide page elements that share a host with normal content. Firefox Developer Edition can install the local XPI persistently on an already configured development profile. Regular Firefox requires Mozilla signing for a permanent installation. Safari requires opting in to unsigned extensions again after quitting Safari.
+
+Desktop builds are locally signed on the Mac and unsigned on Windows. No subscription or Apple Developer membership is required. Keep the installed Mac app at a stable path. The combined app includes all the controls previously offered in the separate Protection window.
+
+## What learns
+
+| Layer | Detection and action | Persistence |
+|---|---|---|
+| System hosts | Maps listed exact hosts to blocked IPv4 and IPv6 addresses for all users using the system resolver. | Until removed, including when Zap quits or the computer restarts. |
+| Live DNS | Checks 49,476 listed suffixes, additional ad networks and ad-delivery labels. Follows CNAME and HTTPS/SVCB aliases in replies. Stores newly classified ad names locally. | Learned names survive restart. Live filtering runs during an enabled session. |
+| Desktop Zap | An explicit right-click can expose a recognized ad hostname. Zap automatically submits an eligible name to the running Mac DNS worker or requests OS approval for an exact persistent host block. Generic destinations and provider names alone do not justify a global block. | Mac hosts-file additions appear in **Review hosts**. Windows has **Learned hosts**. |
+| Chrome, Edge, Firefox | Sources within recognized ad units can create site-specific rules. **Zap ad** immediately saves a suitable selector and qualifying network rules. | Shared locally between connected profiles. Use Undo or the extension's site controls. |
+| Safari | 65,394 static WebKit rules plus shared exact host blocks and exceptions. | While the content blocker is enabled. No interactive Zap. |
+| YouTube in Chrome, Edge, Firefox and Safari | Zap filters player ad instructions, suppresses marked ad playback and clicks an available Skip button. | Reload existing tabs. Safari needs the separate **Zap for YouTube** switch and website access. See [playback coverage](browser/README.md#youtube-playback). |
+| Window covers | Visual fallback for fixed promotions. These can hide other content in the same region after navigation. | Saved per app and window geometry, independent of network protection. |
+
+A previously unknown request may arrive before the browser can classify it. The DNS layer can block a newly discovered alias in its first reply. Apps may reuse cached material, use their own encrypted resolver, connect directly to an address or embed a promotion in ordinary content. DNS cannot separate ads and useful content inside one video stream or response. Broad rules can affect legitimate services including analytics. There is no guarantee that every ad disappears.
+
+## Performance and testing
+
+The Mac keeps the full review list in memory only while its panel is open. Covers subscribe to desktop events only when enabled rules exist. The resolver uses a compact index, batches learned names and checks local file metadata every 12 seconds. The desktop controller still checks that DNS is healthy and can recover. Browser learning examines added resources and late ad markers in bounded batches.
+
+## Desktop Zap
+
+Choose **Arm Zap** from the lightning bolt or click the main reticle. Right-click the item within 15 seconds. Escape cancels. The reticle consumes the click. An eligible host can be blocked independently of any cover. Canceling a cover does not undo an approved host change.
+
+If the app exposes a specific dismissal button, approve a one-time dismissal. For a hardcoded item, select the element or draw a rectangle, preview the cover and choose **Save cover**. A cover intercepts clicks. It cannot stop downloads, audio or follow a scrolling item. The Mac app remembers the nearest window edges and waits for a unique matching window after restart. Updates and changed window sizes can require reselection. Use the menu to pause covers or remove a saved rule.
+
+**Mac Accessibility** allows inspection of the explicitly selected element. The menu hides **Enable element inspection…** after a recognized grant. If a new local build still shows that action, open **System Settings → Privacy & Security → Accessibility**. Remove only the previous Zap entry, add the current [Zap.app](dist/Zap.app) and enable it. Reopen Zap if needed. Network rules and manual drawing work without this permission.
+
+## Privacy and recovery
+
+Zap uses no screenshots, screen recording, TLS certificate, audio recording or background scan of other apps' elements. Selection reads limited accessibility attributes on demand. Active covers check window geometry, visibility and stacking. Browser filtering checks page markup locally. Connected profiles exchange site rules through a local native messaging host. The optional sponsor lookup is described above. Live DNS receives DNS questions, forwards ordinary lookups to configured resolvers and stores learned ad hostnames. It does not write a general query log, URLs or page text. Browser rules and ad aliases can identify sites. Bundled public lists are snapshots. Local learning and upstream list updates are separate.
+
+- **Mac** — Choose **Live DNS → Stop Live DNS** or quit Zap. The manager requests a temporary resolver through the macOS dynamic store and checks a synthetic hostname before reporting On. A normal stop, worker exit or app exit ends the helper session. The worker exits on repeated upstream errors. The Mac app stops filtering after detecting a changed primary network or split resolver. Use a standard Wi-Fi or Ethernet configuration. Leave this layer off on networks with custom DNS security, VPNs or managed policies. The app stores learned DNS names and covers in `~/Library/Application Support/Zap/`. Stop Live DNS before clearing its learned rules. With **Start Live DNS with Zap** enabled, a normal app launch requests the temporary route through a one-time approved helper. The helper accepts a local port and session ID only from the approved application build and user account. It runs on demand. Startup and network changes retry automatically. Stop ends the current session. Turn off the startup switch to keep DNS off across launches. Use **Remove DNS helper…** and **Disable launch at login…** before uninstalling. An updated local app can require one helper repair and a new Accessibility grant.
+- **Windows** — Use **Startup…** to disable automatic DNS and sign-in launch independently. Press Enter to stop a manually launched DNS manager. The manager saves the previous adapter configuration and schedules temporary recovery before activation. [Windows setup and limitations](windows/README.md) and [DNS recovery](dns/windows/README.md) describe the supported IPv4 configuration and emergency restore procedure.
+- **Both systems** — For broken content, start with an exact exception and check the browser's per-site controls. If an approved hosts-file change is required, canceling it keeps the previous exception state. Clearing the resolver’s learned rules leaves independent browser, manual and desktop sources in place. Disable automatic startup and remove persistent rules before uninstalling. After quitting the desktop app, remove Zap’s own `com.zap.desktop.json` registrations from the Chrome, Microsoft Edge and Mozilla NativeMessagingHosts directories in `~/Library/Application Support` on Mac. See the [Windows instructions](windows/README.md) for the Windows removal command.
+
+## Development
+
+See the [filter sources](shared/README.md) and [attribution](shared/NOTICE.txt).
+
+Build on Apple Silicon using Xcode, Go, Python 3 and the Windows cross-toolchain described in [Windows instructions](windows/README.md). Go dependencies use the versions in `dns/go.mod`. Build the DNS manager after the worker because it embeds the worker's SHA-256 digest.
+
+```sh
+dns/build.sh
+bash dns/windows/build.sh
+# After verifying the freshly built manager, update its expected digest.
+shasum -a 256 .build/dns/ZapDNSManager.exe | cut -d " " -f 1 > windows/manager.sha256
+mac/build.sh
+windows/cross-build.sh
+python3 browser/build.py
+safari/build.sh
+tools/package.sh
+```
+
+The Mac build stages `.build/combined/Zap.app` to avoid replacing the running, authorized copy while testing. The packaging script verifies the embedded lists, worker pin and all five ZIPs. SHA-256 checksums in `dist/SHA256SUMS.txt` cover the packaged archives and Firefox installer.
+
+After building the archives, run `bash tools/installer/package-mac.sh` for the universal Mac package and follow the [Windows installer instructions](tools/windows-installer/README.md) for the x64 setup executable. Both builders verify their output before placing it in `dist/Installers`.
+
+```sh
+tests/run.sh
+tests/startup/run.sh
+tests/automatic/run.sh
+tests/mac/interface.sh --render
+tests/automatic/dns.sh
+bash tests/automatic/performance.sh
+# On a Mac with automatic startup installed and running
+python3 -B tests/startup/installed.py
+python3 -B shared/test_pack.py
+python3 -B shared/test_expanded.py
+python3 -B tests/automatic/verify.py
+(cd dns && source env.sh && go test -race . && ZAP_DNS_BIN="$PWD/../.build/dns" go test ./windows)
+```
+
+The DNS tests need loopback sockets. The verification script reads only the active tagged section and checks resolver results for a small sample of its ad hosts. It exits with an error if protection is off or a sample resolves to an unexpected address. No app inspection is involved.

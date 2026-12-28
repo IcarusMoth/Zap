@@ -1,0 +1,291 @@
+"""Optional headless Firefox integration test with a temporary profile, local
+fixtures and two test-only DNR addresses. Never opens a user's normal profile.
+"""
+import http.server
+import contextlib
+import uuid
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+BROWSER = os.environ.get("FIREFOX", "/Applications/Firefox.app/Contents/MacOS/firefox")
+hits = []
+
+# The page itself snapshots the very first assignment. Reading it from
+# WebDriver after navigation could mask a late hook or an isolated-world hook.
+PLAYER = b"""<!doctype html><script>
+var ytInitialPlayerResponse = {
+  adPlacements:[{}], adSlots:[{}], playerAds:[{}],
+  videoDetails:{videoId:'test'}, playabilityStatus:{status:'OK'}
+};
+function summary(obj) {
+  return [obj.videoDetails.videoId, obj.playabilityStatus.status,
+          ...['adPlacements','adSlots','playerAds'].map(k => k in obj)].join('/');
+}
+const observed = document.documentElement.dataset;
+observed.initial = summary(ytInitialPlayerResponse);
+fetch('/youtubei/v1/player').then(r => r.json()).then(p => observed.fetch = summary(p));
+const xhr = new XMLHttpRequest();
+xhr.open('GET','/youtubei/v1/player');
+xhr.responseType = 'json';
+xhr.onload = () => observed.xhr = summary(xhr.response);
+xhr.send();
+fetch('/ordinary').then(r => r.json()).then(p => observed.other = summary(p));
+</script>
+<div id="movie_player" class="html5-video-player">
+  <video class="html5-main-video" style="opacity:0.8"></video>
+  <button class="ytp-skip-ad-button">Skip ad</button>
+</div>
+<script>
+const chapters=[[0,'Intro'],[4,'Sponsor'],[9,'Main content']].map(([start,title])=>({
+  chapterRenderer:{timeRangeStartMillis:start*1000,title:{simpleText:title}}}));
+window.ytInitialData={currentVideoEndpoint:{watchEndpoint:{videoId:'zap-test-00'}},playerOverlays:
+  {playerOverlayRenderer:{playerBar:{multiMarkersPlayerBarRenderer:{markersMap:[{key:'DESCRIPTION_CHAPTERS',value:{chapters}}]}}}}};
+const player = document.getElementById('movie_player');
+player.querySelector('video').playbackRate = 1.25;
+observed.clicks = 0;
+player.querySelector('button').addEventListener('click', () => {
+  observed.clicks++;
+  player.classList.remove('ad-showing');
+});
+</script>"""
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        if self.path == "/":
+            payload = b"""<!doctype html><title>Zap fixture</title>
+<div class="ad-slot" id="slot">Test ad</div><div id="normal">Test content</div>
+<script src="/normal.js"></script><script src="/ad.js"></script>
+<script src="http://localhost:""" + str(self.server.server_port).encode("ascii") + b"""/partner.js"></script>"""
+            mime = "text/html"
+        elif self.path == "/learn":
+            payload = b"""<!doctype html><title>Learning</title>
+<div id="slot" data-ad-slot="fixture"><script src="http://ads.learn.test:""" + \
+                str(self.server.server_port).encode("ascii") + b"""/new.js"></script></div>
+<div id="normal"><script src="/normal.js"></script></div>"""
+            mime = "text/html"
+        elif self.path.split("?")[0] == "/watch":
+            payload, mime = PLAYER, "text/html"
+        elif self.path in ("/youtubei/v1/player", "/ordinary"):
+            payload = json.dumps({"adPlacements":[{}],"adSlots":[{}],"playerAds":[{}],
+                                  "videoDetails":{"videoId":"test"},"playabilityStatus":{"status":"OK"}}).encode()
+            mime = "application/json"
+        elif self.path in ("/normal.js", "/ad.js", "/partner.js", "/new.js"):
+            hits.append(self.path)
+            payload, mime = b"void 0", "text/javascript"
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+
+def check_player(command, url, active):
+    def run(script):
+        return command("WebDriver:ExecuteScript", script=script, args=[], newSandbox=True)["value"]
+
+    def wait_for(script, expected):
+        for _ in range(60):
+            actual = run(script)
+            if actual == expected:
+                return
+            time.sleep(0.05)
+        raise AssertionError((url, expected, actual))
+
+    command("WebDriver:Navigate", url=url)
+    raw = "test/OK/true/true/true"
+    expected = "test/OK/false/false/false" if active else raw
+    wait_for("""const d = document.documentElement.dataset;
+                return [d.initial,d.fetch,d.xhr,d.other];""", [expected,expected,expected,raw])
+    state = """const video = document.querySelector('video');
+               return [video.muted, getComputedStyle(video).opacity, video.playbackRate,
+                       video.currentTime, document.documentElement.dataset.clicks];"""
+    normal = [False, "0.8", 1.25, 0, "0"]
+    assert run(state) == normal
+    run("""document.querySelector('button').disabled = true;
+           document.getElementById('movie_player').classList.add('ad-showing');""")
+    wait_for(state, [True, "0", 1.25, 0, "0"] if active else normal)
+    run("document.querySelector('button').disabled = false;")
+    if active:
+        wait_for(state, [False, "0.8", 1.25, 0, "1"])
+        run("""document.addEventListener('zap-chapter-list', e=>{
+                   const list=JSON.parse(e.detail);
+                   if(list.id==='zap-test-00')document.documentElement.dataset.marker=list.chapters[1].join('/');
+               },{once:true});
+               document.dispatchEvent(new CustomEvent('zap-read-chapters',{detail:'zap-test-00'}));""")
+        wait_for("return document.documentElement.dataset.marker;", "4/Sponsor")
+    else:
+        time.sleep(0.3)
+        assert run(state) == normal
+
+
+def test(work, server, cleanup):
+    host_name='com.zap.fixture' + uuid.uuid4().hex
+    with socket.socket() as portfinder:
+        portfinder.bind(("127.0.0.1", 0))
+        port = portfinder.getsockname()[1]
+    # A second native host name prevents a test from touching a real install.
+    if os.environ.get("ZAP_FIXTURE_BRIDGE"):
+        # macOS Finder's native host location is account-relative even when
+        # HOME is overridden. Use a unique test host and remove only our file.
+        registry = Path.home() / "Library/Application Support/Mozilla/NativeMessagingHosts"
+        registry.mkdir(parents=True,exist_ok=True)
+        launcher=work / "fixture"
+        worker=ROOT.parent / ".build/combined/Zap.app/Contents/MacOS/ZapDNS"
+        assert worker.is_file()
+        import shlex
+        launcher.write_text("#!/bin/sh\nexport HOME="+shlex.quote(str(work))+"\nexec "+
+          shlex.quote(str(worker))+' com.zap.desktop.json "$2"\n')
+        launcher.chmod(0o700)
+        manifest=registry/(host_name+".json")
+        with manifest.open("x") as f:
+            cleanup.callback(manifest.unlink,missing_ok=True)
+            json.dump({"type":"stdio","name":host_name,
+                "path":str(launcher),"description":"Disposable Zap test","allowed_extensions":["companion@zap.desktop"]},f)
+    profile = work / "profile"
+    profile.mkdir()
+    prefs = {
+        "marionette.port": port, "browser.startup.page": 0, "browser.shell.checkDefaultBrowser": False,
+        "browser.startup.homepage": "about:blank", "datareporting.policy.dataSubmissionEnabled": False,
+        "browser.newtabpage.enabled": False, "browser.newtabpage.activity-stream.feeds.telemetry": False,
+        "app.update.auto": False, "extensions.update.enabled": False, "network.trr.mode": 5,
+        "network.proxy.type": 1, "network.proxy.http":"127.0.0.1", "network.proxy.http_port":1,
+        "network.proxy.ssl":"127.0.0.1", "network.proxy.ssl_port":1,
+        "network.proxy.no_proxies_on":"localhost,127.0.0.1,.test", "network.dns.disablePrefetch": True,
+        "network.dns.localDomains":"ads.learn.test,publisher.test,unrelated.test,www.youtube.test",
+        "network.captive-portal-service.enabled": False, "network.connectivity-service.enabled":False,
+    }
+    (profile / "user.js").write_text("".join(
+        'user_pref(' + json.dumps(k) + ', ' + json.dumps(v) + ');\n' for k,v in prefs.items()))
+    # Use one exact URL and one third-party hostname that cannot leave loopback.
+    addon = work / "test.xpi"
+    with zipfile.ZipFile(ROOT / "dist/Zap-firefox.zip") as src, zipfile.ZipFile(addon, "w") as out:
+        for f in src.namelist():
+            data = src.read(f)
+            # Remap only the packaged scripts' origin checks and matches in
+            # this disposable XPI. Exercise the real registration code.
+            if f in ("youtube-registration.js", "youtube-response.js", "youtube-player.js"):
+                for host in (b"youtube", b"youtube-nocookie", b"youtubei.googleapis"):
+                    for dot in (b".", rb"\."):
+                        data = data.replace(host + dot + b"com", host + dot + b"test")
+                data = data.replace(b"https:", b"http:")
+            # Isolate the test from any installed Zap native host.
+            if f in ("sharing.js", "sponsor-background.js"):
+                data=data.replace(b"com.zap.desktop", host_name.encode())
+            if f == "delivery.json":
+                rules = json.loads(data)
+                for cond in ({"urlFilter":"|http://127.0.0.1:" + str(server.server_port) + "/ad.js^"},
+                             {"requestDomains":["localhost"],"domainType":"thirdParty"}):
+                    cond["excludedResourceTypes"] = ["main_frame"]
+                    rules.append({"id":len(rules)+1,"priority":1,"action":{"type":"block"},"condition":cond})
+                data = json.dumps(rules).encode()
+            out.writestr(f, data)
+    process = subprocess.Popen([BROWSER,"--headless","--no-remote","--profile",str(profile),
+                                "--marionette","about:blank"], env={**os.environ,"MOZ_NO_REMOTE":"1","HOME":str(work)},
+                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(120):
+            if process.poll() is not None:
+                raise RuntimeError("Headless Firefox exited")
+            try:
+                sock = socket.create_connection(("127.0.0.1",port),timeout=0.3)
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            raise RuntimeError("No connection to temporary profile")
+        with sock, sock.makefile("rb") as stream:
+            sock.settimeout(14)
+            def recv():
+                digits = b""
+                while True:
+                    c = stream.read(1)
+                    if c == b":":
+                        return json.loads(stream.read(int(digits)))
+                    if not c.isdigit():
+                        raise ValueError("Malformed response")
+                    digits += c
+            assert recv()["marionetteProtocol"] == 3
+            index = 0
+            def command(name,**params):
+                nonlocal index
+                index += 1
+                payload = json.dumps([0,index,name,params]).encode()
+                sock.sendall(str(len(payload)).encode()+b":"+payload)
+                reply = recv()
+                assert reply[0:2] == [1,index] and not reply[2], str(reply[2])[:500]
+                return reply[3]
+            session = command("WebDriver:NewSession", capabilities={"alwaysMatch":{}})
+            assert Path(session["capabilities"]["moz:profile"]).resolve() == profile.resolve()
+            print("Firefox", session["capabilities"]["browserVersion"], flush=True)
+            origin = "http://127.0.0.1:" + str(server.server_port) + "/"
+            watch = origin.replace("127.0.0.1", "www.youtube.test") + "watch?v=zap-test-00"
+            def check(url=origin):
+                command("WebDriver:Navigate", url=url)
+                time.sleep(0.8)
+                outcome = command("WebDriver:ExecuteScript",script=
+                    'return ["slot","normal"].map(id=>getComputedStyle(document.getElementById(id)).display)',
+                    args=[],newSandbox=True)
+                return outcome["value"]
+            assert check() == ["block","block"] and sorted(hits) == ["/ad.js","/normal.js","/partner.js"], hits
+            hits.clear()
+            check_player(command, watch, False)
+            answer = command("Addon:Install",path=str(addon),temporary=True)
+            time.sleep(2)
+            check_player(command, watch, True)
+            check_player(command, watch.replace("www.youtube.test", "unrelated.test"), False)
+            print("PASS Firefox dynamic MAIN bootstrap, fetch/XHR, isolated ad mute, skip and restore, scope", flush=True)
+            after = check()
+            print("Firefox fixture:",after,hits,flush=True)
+            assert after == ["none","block"] and hits == ["/normal.js"]
+            publisher = origin.replace("127.0.0.1", "publisher.test") + "learn"
+            hits.clear()
+            assert check(publisher) == ["none","block"] and sorted(hits) == ["/new.js","/normal.js"], hits
+            hits.clear()
+            assert check(publisher) == ["none","block"] and hits == ["/normal.js"], hits
+            hits.clear()
+            assert check(publisher.replace("publisher.test", "unrelated.test")) == ["none","block"] \
+                and sorted(hits) == ["/new.js","/normal.js"], hits
+            print("PASS Firefox learned new ad source after first detection, blocked next attempt, isolated unrelated site")
+            if os.environ.get("ZAP_FIXTURE_BRIDGE"):
+                saved=work / "Library/Application Support/Zap/browser-rules.json"
+                assert saved.exists() and any("ads.learn.test" in row for row in json.loads(saved.read_text())), "No bridge fixture"
+                print("PASS Firefox native messaging fixture")
+            command("Addon:Uninstall",id=answer["value"])
+            check_player(command, watch, False)
+            hits.clear()
+            assert check() == ["block","block"] and len(hits)==3
+            print("PASS Firefox MV3 load, exact and third-party network prevention, cosmetic rule, removal")
+            command("Marionette:Quit",flags=["eForceQuit"])
+    finally:
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.terminate()
+            process.wait(timeout=6)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="zap-firefox-test-") as directory, \
+            http.server.ThreadingHTTPServer(("127.0.0.1",0), Handler) as local:
+        threading.Thread(target=local.serve_forever,daemon=True).start()
+        try:
+            with contextlib.ExitStack() as cleanup:
+                test(Path(directory),local,cleanup)
+        finally:
+            local.shutdown()

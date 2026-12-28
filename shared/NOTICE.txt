@@ -1,0 +1,51 @@
+Zap automatic ad-serving rules
+
+The automatic.txt data and the domain rules generated from it adapt these two lists.
+The adapted data is distributed under Creative Commons Attribution-ShareAlike 3.0
+Unported (CC BY-SA 3.0). Keep this notice with the data.
+https://creativecommons.org/licenses/by-sa/3.0/
+
+EasyList ad servers
+The EasyList authors (https://easylist.to/)
+https://github.com/easylist/easylist/blob/master/easylist/easylist_adservers.txt
+Used under CC BY-SA 3.0. https://easylist.to/pages/licence.html
+
+AdAway default blocklist
+Kicelo, Dominik Schuermann and the AdAway contributors
+https://github.com/AdAway/adaway.github.io/blob/master/hosts.txt
+https://github.com/AdAway/adaway.github.io/commits/master
+CC Attribution 3.0. https://creativecommons.org/licenses/by/3.0/
+
+Changes
+Zap selects exact names using ad-delivery labels and cross-list matches, omits
+many analytics and shared-service names, adds reviewed ad-delivery endpoints,
+and removes duplicates. The original lists include many rules absent from this
+subset. A listed domain does not establish which services a particular app uses.
+
+Zap expanded desktop pack
+
+The optional expanded.txt includes automatic.txt and also selects ad delivery
+and bidder names from EasyList third-party ads, the AdAway list cited above,
+the AdGuard advertising-only CNAME list and manually reviewed hostnames.
+The same CC BY-SA 3.0 terms apply to the adapted data.
+https://github.com/easylist/easylist/blob/master/easylist/easylist_thirdparty.txt
+https://github.com/AdguardTeam/cname-trackers/blob/master/data/combined_disguised_ads_justdomains.txt
+AdGuard CNAME list license (MIT)
+https://github.com/AdguardTeam/cname-trackers/blob/master/LICENSE
+
+Copyright 2021 Adguard Software Ltd
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+Zap maximum and suffix data
+
+suffixes.txt adapts the EasyList ad servers and third-party ads files credited
+above. Zap selects unconditional plain host rules, excludes many account,
+update, shared-service and analytics names, then sorts and removes duplicates.
+maximum.txt combines those exact names with expanded.txt. CC BY-SA 3.0 applies
+to the adapted data, with the AdGuard MIT notice retained where applicable.
