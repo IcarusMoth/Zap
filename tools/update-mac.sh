@@ -24,18 +24,23 @@ for name in "$desktop" "$safari"; do
     for folder in "$apps" "$stage"; do
         test "$(plutil -extract CFBundleIdentifier raw "$folder/$name/Contents/Info.plist")" = "$ident"
     done
-    test "$(plutil -extract CFBundleShortVersionString raw "$stage/$name/Contents/Info.plist")" = 0.7.2
+    test "$(plutil -extract CFBundleShortVersionString raw "$stage/$name/Contents/Info.plist")" = 0.7.3
 done
+# Never swap a certificate-signed installation for an ad hoc build.
+if codesign -d -r- "$apps/$desktop" 2>&1 | grep -q 'certificate leaf'; then
+    python3 -B tools/installer/sign-desktop.py "$apps/$desktop"
+    python3 -B tools/installer/sign-desktop.py "$stage/$desktop"
+fi
 test ! -L "$chrome"
 python3 - "$chrome" "$stage/Chrome" <<'PY'
 from pathlib import Path
 import json,sys
 old,new=map(Path,sys.argv[1:])
 raw=json.loads((old/'manifest.json').read_text())
-assert raw['name']=='Zap' and raw['version'] in ('0.5.0','0.6.0','0.6.1','0.7.0','0.7.1','0.7.2')
+assert raw['name']=='Zap' and raw['version'] in ('0.5.0','0.6.0','0.6.1','0.7.0','0.7.1','0.7.2','0.7.3')
 path=new/'manifest.json'
 m=json.loads(path.read_text())
-assert m['name']=='Zap' and m['version']=='0.7.2' and 'nativeMessaging' in m['permissions']
+assert m['name']=='Zap' and m['version']=='0.7.3' and 'nativeMessaging' in m['permissions']
 # Existing unpacked Chrome has a path-based ID. Keep it, along with the
 # profile's DNR rules and storage. New installs use the packaged public key.
 if 'key' not in raw:

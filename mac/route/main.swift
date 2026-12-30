@@ -2,7 +2,7 @@ import Foundation
 import SystemConfiguration
 
 // Launched on demand by launchd. This process publishes a temporary dynamic
-// store value only for the signed build and foreground user enrolled at setup.
+// store value only for the signed Zap client and foreground user enrolled at setup.
 // The worker that parses DNS packets never runs in this process.
 private final class Lease: NSObject, ZapRouteProtocol {
     private let lock = NSLock()

@@ -107,7 +107,11 @@ combine "$safari" ZapSafari
 route="$app/Contents/MacOS/ZapRoute"
 codesign --force --options runtime --sign - --identifier personal.zap.routing "$route"
 codesign --force --options runtime --sign - --identifier personal.zap.resolver "$app/Contents/MacOS/ZapDNS"
-codesign --force --options runtime --sign - --identifier personal.zap.desktop "$app"
+if [[ -n "${ZAP_MAC_SIGNING_DIR:-}" ]]; then
+    python3 -B tools/installer/sign-desktop.py --sign "$app"
+else
+    codesign --force --options runtime --sign - --identifier personal.zap.desktop "$app"
+fi
 codesign --force --sign - --entitlements "$work/safari/.build/rules.plist" "$rules"
 codesign --force --sign - --entitlements "$work/safari/.build/youtube.plist" "$youtube"
 codesign --force --sign - --entitlements "$work/safari/.build/sandbox.plist" "$safari"

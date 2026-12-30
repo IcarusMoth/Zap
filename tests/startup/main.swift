@@ -2,7 +2,18 @@ import Foundation
 import Security
 
 guard let hash = RouteSetup.hash else {fatalError("Missing code digest")}
-precondition(hash.count == 40)
+precondition(hash.count == 40 && RouteSetup.client == hash)
+let release = RoutePolicy.releaseClient
+let rule = RoutePolicy.requirement(release)!
+var releaseReq: SecRequirement?
+precondition(SecRequirementCreateWithString(rule as CFString, [], &releaseReq) == errSecSuccess)
+var localCode: SecCode?
+precondition(SecCodeCopySelf([], &localCode) == errSecSuccess)
+precondition(SecCodeCheckValidity(localCode!, [], releaseReq!) != errSecSuccess)
+for bad in ["cert-v1-" + hash, "cert-v2-" + RoutePolicy.releaseSigner, release + "x",release + "\n"] {
+    precondition(RoutePolicy.requirement(bad) == nil)
+}
+print("PASS local builds stay pinned to one hash and cannot satisfy the release identity")
 for bad in ["detached", "a","xxxx",String(repeating:"1",count:41),String(repeating:"0",count:39)+"$"] {
     precondition(RoutePolicy.requirement(bad)==nil)
 }
@@ -23,6 +34,9 @@ let stage=URL(fileURLWithPath:"/private/tmp/"+UUID().uuidString)
 let payload=try Data(contentsOf:URL(fileURLWithPath:".build/combined/Zap.app/Contents/MacOS/ZapRoute"))
 try payload.write(to:stage,options:.withoutOverwriting)
 defer {try? fm.removeItem(at:stage)}
+let stable = try RouteSetup.installer(uid:getuid(),client:release,stage:stage,digest:HostRules.digest(payload),bytes:payload.count)
+precondition(stable.contains("<string>" + release + "</string>"))
+precondition(stable.contains("and certificate leaf = H\"" + RoutePolicy.releaseSigner + "\""))
 let script=try RouteSetup.installer(uid:getuid(),client:hash,stage:stage,digest:HostRules.digest(payload),bytes:payload.count)
 precondition(!HostRules.appleScript(script).contains("\n"))
 precondition((try? RouteSetup.installer(uid:getuid(),client:hash,stage:base,digest:HostRules.digest(payload),bytes:1))==nil)

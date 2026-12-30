@@ -11,7 +11,16 @@ enum RoutePolicy {
     static let clientID = "personal.zap.desktop"
     static let daemonPath = "/Library/LaunchDaemons/" + service + ".plist"
     static let toolPath = "/Library/PrivilegedHelperTools/" + service
+    // Apple code requirements identify an exact leaf by its certificate
+    // fingerprint. The root-owned enrollment also pins the helper protocol.
+    // Bump the prefix if an update requires replacing the privileged helper.
+    static let releaseSigner = "c8d1b337d19c77e72d93f36b205a1b95a4b9c575"
+    static let releaseClient = "cert-v1-" + releaseSigner
     static func requirement(_ digest: String) -> String? {
+        if digest == releaseClient {
+            return "identifier \"" + clientID + "\" and certificate leaf = H\"" + releaseSigner + "\""
+        }
+        // Development builds may enroll only their exact code hash.
         guard digest.utf8.count == 40,
               digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {return nil}
         return "identifier \""+clientID+"\" and cdhash H\""+digest+"\""

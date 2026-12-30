@@ -15,7 +15,7 @@ mkdir -p dist/Installers
 source_dir="$PWD/.build/installer/mac/Applications"
 work=$(mktemp -d "$PWD/.build/installer/package.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-product=Zap-0.7.2-macOS-Universal.pkg
+product=Zap-0.7.3-macOS-Universal.pkg
 apps="$work/Applications"
 setup="$apps/Zap Setup"
 mkdir -p "$setup/Add-ons/Chromium"
@@ -28,6 +28,9 @@ for bundle in Zap.app "Zap for Safari.app"; do
     codesign --verify --strict --all-architectures --deep "$source_dir/$bundle"
     ditto --norsrc --noextattr --noacl "$source_dir/$bundle" "$apps/$bundle"
 done
+if [[ "${ZAP_DEVELOPMENT_PACKAGE:-0}" != 1 ]]; then
+    python3 -B tools/installer/sign-desktop.py "$apps/Zap.app"
+fi
 cp tools/installer/Browser-Setup.html "$setup/"
 cp dist/Zap-Firefox.xpi "$setup/Add-ons/"
 unzip -q dist/Zap-chromium.zip -d "$setup/Add-ons/Chromium"
@@ -47,7 +50,7 @@ path.write_bytes(plistlib.dumps(bundles))
 PY
 pkgbuild --root "$apps" --install-location /Applications --ownership recommended \
     --component-plist "$work/bundles.plist" --identifier personal.zap.suite \
-    --version 0.7.2 "$work/Zap.pkg"
+    --version 0.7.3 "$work/Zap.pkg"
 productbuild --distribution tools/installer/Distribution.xml --resources tools/installer/resources \
     --package-path "$work" "$work/$product"
 python3 -B tools/installer/verify-mac.py "$work/$product"

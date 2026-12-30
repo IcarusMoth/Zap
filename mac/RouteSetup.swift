@@ -18,11 +18,28 @@ enum RouteSetup {
         let value = digest.map {String(format:"%02x",$0)}.joined()
         return RoutePolicy.requirement(value) == nil ? nil : value
     }
+    // Check the actual running process, never a path or caller-provided
+    // certificate. A release can reuse the enrollment across both CPU slices.
+    static let client: String? = {
+        var code: SecCode?
+        var requirement: SecRequirement?
+        guard let rule = RoutePolicy.requirement(RoutePolicy.releaseClient),
+              SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
+              let requirement, SecCodeCopySelf([], &code) == errSecSuccess, let code else {return nil}
+        if SecCodeCheckValidity(code, [], requirement) == errSecSuccess {return RoutePolicy.releaseClient}
+        return hash
+    }()
+    static func protectedFile(_ path: String) -> Bool {
+        var info = stat()
+        return lstat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG &&
+            info.st_nlink == 1 && info.st_uid == 0 && info.st_mode & 0o022 == 0
+    }
     static var enrolled: Bool {
-        guard supported, let hash, let info = try? Data(contentsOf:URL(fileURLWithPath:RoutePolicy.daemonPath)),
+        guard supported, let client, protectedFile(RoutePolicy.daemonPath), protectedFile(RoutePolicy.toolPath),
+              let info = try? Data(contentsOf:URL(fileURLWithPath:RoutePolicy.daemonPath)),
               let dict = try? PropertyListSerialization.propertyList(from:info,format:nil) as? [String:Any],
               dict["Label"] as? String == RoutePolicy.service,
-              dict["ProgramArguments"] as? [String] == [RoutePolicy.toolPath,String(getuid()),hash] else {return false}
+              dict["ProgramArguments"] as? [String] == [RoutePolicy.toolPath,String(getuid()),client] else {return false}
         return FileManager.default.isExecutableFile(atPath:RoutePolicy.toolPath)
     }
     static var present: Bool {FileManager.default.fileExists(atPath:RoutePolicy.daemonPath)}
@@ -56,6 +73,8 @@ enum RouteSetup {
               let uuid=UUID(uuidString:stage.lastPathComponent), stage.path=="/private/tmp/"+uuid.uuidString,
               digest.count==64, digest.utf8.allSatisfy({(48...57).contains($0)||(97...102).contains($0)}),
               (1...2_000_000).contains(bytes) else {throw Failure("Invalid DNS setup data.")}
+        let signer = client == RoutePolicy.releaseClient ?
+            " and certificate leaf = H\"" + RoutePolicy.releaseSigner + "\"" : ""
         return common(uid:uid) + #"""
         src=\#(stage.path)
         test -f "$src" && test ! -L "$src" && test "$(/usr/bin/stat -f '%l:%u:%z' "$src")" = '1:\#(uid):\#(bytes)' || exit 1
@@ -65,7 +84,7 @@ enum RouteSetup {
         /bin/dd if="$src" of="$work/route" bs=\#(bytes) count=1 2>/dev/null
         actual=$(/usr/bin/openssl dgst -sha256 -r < "$work/route")
         test "${actual%% *}" = '\#(digest)'
-        /usr/bin/codesign --verify --strict -R='identifier "personal.zap.routing"' "$work/route"
+        /usr/bin/codesign --verify --strict -R='identifier "personal.zap.routing"\#(signer)' "$work/route"
         /bin/cat > "$work/plist" <<'ZAPPLIST'
         <?xml version="1.0" encoding="UTF-8"?>
         <plist version="1.0"><dict>
@@ -101,7 +120,7 @@ enum RouteSetup {
         """#
     }
     static func install() throws {
-        guard supported, let client = hash, let u = Bundle.main.url(forAuxiliaryExecutable:"ZapRoute") else {
+        guard supported, let client, let u = Bundle.main.url(forAuxiliaryExecutable:"ZapRoute") else {
             throw Failure("This build does not include the DNS startup helper.")
         }
         let data = try Data(contentsOf:u)

@@ -159,7 +159,13 @@ struct UpdateChecks {
             [ "$MODE" != fail ]
         }
         simulate_open() { echo "$4 $5"; }
-        simulate_sign() { return 0; }
+        simulate_sign() {
+            if [ "$6" = "$app" ]; then
+                [ "$5" = "-R=$expected" ] && [ -n "$expected" ] || exit 98
+                [ "$MODE" != wrongSigner ] || return 1
+            fi
+            return 0
+        }
         simulate_version() { if [ "$MODE" = old ]; then echo 0.7.0; else echo 0.8.0; fi; }
         """# + "\n" + bodyScript
         try fm.createDirectory(at:home.appendingPathComponent("Applications/Zap for Safari.app"), withIntermediateDirectories:true)
@@ -167,7 +173,7 @@ struct UpdateChecks {
             let process = Process(), output = Pipe()
             process.executableURL = URL(fileURLWithPath:"/bin/sh")
             process.environment = ["HOME":home.path, "PATH":"/usr/bin:/bin", "MODE":mode]
-            process.arguments = ["-c",fixtureScript,"Zap","1234",app.path,package.path,report.line,release.hash,release.version]
+            process.arguments = ["-c",fixtureScript,"Zap","1234",app.path,package.path,report.line,release.hash,release.version,RoutePolicy.requirement(RoutePolicy.releaseClient)!]
             process.standardOutput = output
             try process.run()
             let text = String(decoding:output.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self)
@@ -178,6 +184,7 @@ struct UpdateChecks {
         try startup.set(true)
         try simulate("ok","installer\n--background --update-complete\n")
         try simulate("fail","installer\n--background --update-failed\n")
+        try simulate("wrongSigner","")
         try simulate("old","installer\n--background --update-failed\n")
         try line(offline).write(to:response)
         try simulate("offline","--background --update-failed\n")

@@ -377,6 +377,10 @@ final class LiveDNS: ObservableObject {
         if automatic {
             message = "Connecting to the DNS helper…"
             let client = NSXPCConnection(machServiceName:RoutePolicy.service, options:.privileged)
+            if RouteSetup.client == RoutePolicy.releaseClient {
+                client.setCodeSigningRequirement("identifier \"" + RoutePolicy.service +
+                    "\" and certificate leaf = H\"" + RoutePolicy.releaseSigner + "\"")
+            }
             connection = client
             client.remoteObjectInterface = NSXPCInterface(with:ZapRouteProtocol.self)
             let lost: () -> Void = { [weak self] in

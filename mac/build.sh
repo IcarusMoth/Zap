@@ -30,6 +30,10 @@ plutil -insert ZapSuffixSHA256 -string "${suffix%% *}" "$app/Contents/Info.plist
 plutil -insert ZapFilterSHA256 -string "${digest%% *}" "$app/Contents/Info.plist"
 plutil -insert ZapStandardSHA256 -string "${standard%% *}" "$app/Contents/Info.plist"
 cp .build/Zap "$app/Contents/MacOS/Zap"
-codesign --force --options runtime --sign - --identifier personal.zap.desktop "$app"
+if [[ -n "${ZAP_MAC_SIGNING_DIR:-}" ]]; then
+    python3 -B tools/installer/sign-desktop.py --sign "$app"
+else
+    codesign --force --options runtime --sign - --identifier personal.zap.desktop "$app"
+fi
 codesign --verify --strict "$app"
 printf 'Built %s\n' "$app"

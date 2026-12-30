@@ -1,10 +1,10 @@
-# Zap 0.7.2
+# Zap 0.7.3
 
 Zap blocks ad requests in desktop apps and browsers. It includes Live DNS, manual element selection, browser filtering and optional YouTube sponsorship skipping.
 
-[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.2/Zap-0.7.2-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.2/Zap-0.7.2-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
+[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.3/Zap-0.7.3-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.3/Zap-0.7.3-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
 
-Both installers include the desktop app and add-ons for Chrome, Edge and Firefox Developer Edition. The Mac package also includes Zap for Safari. Neither installer has a commercial platform signature. The Mac apps use local signatures. Enable protection and grant browser permissions after installation.
+Both installers include the desktop app and add-ons for Chrome, Edge and Firefox Developer Edition. The Mac package also includes Zap for Safari. Neither installer has a commercial platform signature. The Mac desktop app uses a dedicated self-signed Zap certificate. It has no Apple notarization. Enable protection and grant browser permissions after installation.
 
 | System | Open the setup guide |
 |---|---|
@@ -16,7 +16,7 @@ Both installers include the desktop app and add-ons for Chrome, Edge and Firefox
 Install 0.7.0 or later once. Earlier versions cannot fetch updates. Use **Updates** in the menu bar or tray to check now or turn automatic updates off. By default Zap checks at launch and about every 12 hours. It downloads updates from this public repository without a GitHub account.
 
 - **Filters** refresh daily on GitHub. Zap verifies the signature, checks the archive and updates the running resolver without restarting it. Chrome, Edge and Firefox Developer Edition sync hostname changes. Safari receives additional exact hosts. Changes to existing administrator-approved hosts-file entries still require approval.
-- **App updates** install automatically on supported per-user installations when Zap can exit safely. Portable Windows copies offer an installer. The OS can ask for DNS helper or Accessibility approval. Browser permission prompts still apply. Reload unpacked extensions and approve updated Firefox add-ons as needed.
+- **App updates** install automatically on supported per-user installations when Zap can exit safely. Portable Windows copies offer an installer. The first Mac upgrade from 0.7.2 or earlier can require one more Live DNS approval and Accessibility grant. Later releases reuse the same app identity and compatible helper. Browser permission prompts still apply. Reload unpacked extensions and approve updated Firefox add-ons as needed.
 - **Privacy** — GitHub receives ordinary HTTPS requests for public release files, including the connecting IP address. Zap sends no browsing history, detected hosts, user rules, account name or installation ID to GitHub. Daily filter refreshes use public upstream lists.
 
 See [update verification and release instructions](tools/updates/README.md).
@@ -76,13 +76,13 @@ Choose **Arm Zap** from the lightning bolt or click the main reticle. Right-clic
 
 If the app exposes a specific dismissal button, approve a one-time dismissal. For a hardcoded item, select the element or draw a rectangle, preview the cover and choose **Save cover**. A cover intercepts clicks. It cannot stop downloads, audio or follow a scrolling item. The Mac app remembers the nearest window edges and waits for a unique matching window after restart. Updates and changed window sizes can require reselection. Use the menu to pause covers or remove a saved rule.
 
-**Mac Accessibility** allows inspection of the explicitly selected element. The menu hides **Enable element inspection…** after a recognized grant. If a new local build still shows that action, open **System Settings → Privacy & Security → Accessibility**. Remove only the previous Zap entry, add the current [Zap.app](dist/Zap.app) and enable it. Reopen Zap if needed. Network rules and manual drawing work without this permission.
+**Mac Accessibility** allows inspection of the explicitly selected element. The menu hides **Enable element inspection…** after a recognized grant. If a new local build still shows that action, open **System Settings → Privacy & Security → Accessibility**. Remove only the previous Zap entry, add the installed `~/Applications/Zap.app` and enable it. Reopen Zap if needed. Network rules and manual drawing work without this permission.
 
 ## Privacy and recovery
 
 Zap uses no screenshots, screen recording, TLS certificate, audio recording or background scan of other apps' elements. Selection reads limited accessibility attributes on demand. Active covers check window geometry, visibility and stacking. Browser filtering checks page markup locally. Connected profiles exchange site rules through a local native messaging host. The optional sponsor lookup is described above. Live DNS receives DNS questions, forwards ordinary lookups to configured resolvers and stores learned ad hostnames. It does not write a general query log, URLs or page text. Browser rules and ad aliases can identify sites. Bundled public lists are snapshots. Local learning and upstream list updates are separate.
 
-- **Mac** — Choose **Live DNS → Stop Live DNS** or quit Zap. The manager requests a temporary resolver through the macOS dynamic store and checks a synthetic hostname before reporting On. A normal stop, worker exit or app exit ends the helper session. The worker exits on repeated upstream errors. The Mac app stops filtering after detecting a changed primary network or split resolver. Use a standard Wi-Fi or Ethernet configuration. Leave this layer off on networks with custom DNS security, VPNs or managed policies. The app stores learned DNS names and covers in `~/Library/Application Support/Zap/`. Stop Live DNS before clearing its learned rules. With **Start Live DNS with Zap** enabled, a normal app launch requests the temporary route through a one-time approved helper. The helper accepts a local port and session ID only from the approved application build and user account. It runs on demand. Startup and network changes retry automatically. Stop ends the current session. Turn off the startup switch to keep DNS off across launches. Use **Remove DNS helper…** and **Disable launch at login…** before uninstalling. An updated local app can require one helper repair and a new Accessibility grant.
+- **Mac** — Choose **Live DNS → Stop Live DNS** or quit Zap. The manager requests a temporary resolver through the macOS dynamic store and checks a synthetic hostname before reporting On. A normal stop, worker exit or app exit ends the helper session. The worker exits on repeated upstream errors. The Mac app stops filtering after detecting a changed primary network or split resolver. Use a standard Wi-Fi or Ethernet configuration. Leave this layer off on networks with custom DNS security, VPNs or managed policies. The app stores learned DNS names and covers in `~/Library/Application Support/Zap/`. Stop Live DNS before clearing its learned rules. With **Start Live DNS with Zap** enabled, a normal app launch requests the temporary route through a one-time approved helper. The helper accepts a local port and session ID only from the approved user account and a Zap client that matches the enrolled identity. Release clients must match the desktop identifier and exact signing certificate. Ad hoc development builds remain tied to one build. It runs on demand. Startup and network changes retry automatically. Stop ends the current session. Turn off the startup switch to keep DNS off across launches. Use **Remove DNS helper…** and **Disable launch at login…** before uninstalling. Changing the signer, replacing the helper or revoking a permission may require a new approval.
 - **Windows** — Use **Startup…** to disable automatic DNS and sign-in launch independently. Press Enter to stop a manually launched DNS manager. The manager saves the previous adapter configuration and schedules temporary recovery before activation. [Windows setup and limitations](windows/README.md) and [DNS recovery](dns/windows/README.md) describe the supported IPv4 configuration and emergency restore procedure.
 - **Both systems** — For broken content, start with an exact exception and check the browser's per-site controls. If an approved hosts-file change is required, canceling it keeps the previous exception state. Clearing the resolver’s learned rules leaves independent browser, manual and desktop sources in place. Disable automatic startup and remove persistent rules before uninstalling. After quitting the desktop app, remove Zap’s own `com.zap.desktop.json` registrations from the Chrome, Microsoft Edge and Mozilla NativeMessagingHosts directories in `~/Library/Application Support` on Mac. See the [Windows instructions](windows/README.md) for the Windows removal command.
 
@@ -106,11 +106,12 @@ tools/package.sh
 
 The Mac build stages `.build/combined/Zap.app` to avoid replacing the running, authorized copy while testing. The packaging script verifies the embedded lists, worker pin and all five ZIPs. SHA-256 checksums in `dist/SHA256SUMS.txt` cover the packaged archives and Firefox installer.
 
-After building the archives, run `bash tools/installer/package-mac.sh` for the universal Mac package and follow the [Windows installer instructions](tools/windows-installer/README.md) for the x64 setup executable. Both builders verify their output before placing it in `dist/Installers`.
+For a release, first [configure Mac signing](tools/updates/README.md#mac-release-identity). After building the archives, run `bash tools/installer/package-mac.sh` for the universal Mac package and follow the [Windows installer instructions](tools/windows-installer/README.md) for the x64 setup executable. Both builders verify their output before placing it in `dist/Installers`.
 
 ```sh
 tests/run.sh
 tests/startup/run.sh
+bash tests/startup/xpc/run.sh
 xcrun swiftc -swift-version 5 -module-cache-path .build/mac-cache mac/[A-Z]*.swift mac/tests/UpdateChecks.swift -o .build/test-updates
 .build/test-updates
 tests/automatic/run.sh

@@ -34,6 +34,7 @@ enum MacUpgrade {
     response=$4
     sha=$5
     version=$6
+    expected=$7
     attempts=0
     while /bin/kill -0 "$parent" 2>/dev/null; do
         attempts=$((attempts + 1))
@@ -41,7 +42,11 @@ enum MacUpgrade {
         /bin/sleep 0.5
     done
     verified() {
-        [ -d "$1" ] && [ ! -L "$1" ] &&
+        [ -d "$1" ] && [ ! -L "$1" ] || return 1
+        if [ "$2" = personal.zap.desktop ] && [ -n "$expected" ]; then
+            /usr/bin/codesign --verify --deep --strict --all-architectures -R="$expected" "$1"
+            return $?
+        fi
         /usr/bin/codesign --verify --deep --strict --all-architectures -R="identifier \\"$2\\"" "$1"
     }
     recover() {
@@ -74,7 +79,9 @@ enum MacUpgrade {
         let process = Process()
         process.executableURL = URL(fileURLWithPath:"/bin/sh")
         process.arguments = ["-c", script, "Zap", String(getpid()), application.path,
-                             release.file.path, report.line, release.hash, release.version]
+                             release.file.path, report.line, release.hash, release.version,
+                             RouteSetup.client == RoutePolicy.releaseClient ?
+                                RoutePolicy.requirement(RoutePolicy.releaseClient)! : ""]
         process.environment = ["PATH":"/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL":"C",
                                "HOME":FileManager.default.homeDirectoryForCurrentUser.path,
                                "USER":NSUserName(), "LOGNAME":NSUserName()]
