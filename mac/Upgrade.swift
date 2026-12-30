@@ -3,8 +3,7 @@ import AppKit
 enum MacUpgrade {
     static let failed = "--update-failed"
     static let completed = "--update-complete"
-    static let application = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Applications/Zap.app", isDirectory:true)
+    static let application = LoginStartup.agent.app
 
     static var installedHere: Bool {
         guard RouteSetup.supported, Bundle.main.bundleURL.path == application.path else {return false}

@@ -105,6 +105,8 @@ final class ZapApp: NSObject, NSApplicationDelegate, ObservableObject, NSMenuDel
                 self.home?.isVisible != true && self.protection.window?.isVisible != true && NSApp.modalWindow == nil &&
                 !dns.starting && (!dns.active || dns.automatic)
         }
+        do {try LoginStartup.migrateIfNeeded()}
+        catch {warn("Couldn’t transfer launch at login",error.localizedDescription)}
         paused = UserDefaults.standard.bool(forKey: "CoversPaused")
         coordinator.paused = paused
         reload()
@@ -121,18 +123,12 @@ final class ZapApp: NSObject, NSApplicationDelegate, ObservableObject, NSMenuDel
             }
         }
         maintenance?.tolerance=30
-        if CommandLine.arguments.contains("--setup-startup") {
-            showProtection()
-            protection.page = 3
-            setupStartup()
-        } else {
-            if CommandLine.arguments.contains(MacUpgrade.completed),
-               LiveDNS.shared.automatic, !RouteSetup.enrolled {
-                LiveDNS.shared.repairHelper()
-            } else {LiveDNS.shared.launched()}
-            if CommandLine.arguments.contains("--protection") { showProtection() }
-            else if !CommandLine.arguments.contains("--background") && SMAppService.mainApp.status != .enabled { showHome() }
-        }
+        if CommandLine.arguments.contains(MacUpgrade.completed),
+           LiveDNS.shared.automatic, !RouteSetup.enrolled {
+            LiveDNS.shared.repairHelper()
+        } else {LiveDNS.shared.launched()}
+        if CommandLine.arguments.contains("--protection") { showProtection() }
+        else if !CommandLine.arguments.contains("--background") && !LoginStartup.configured { showHome() }
         updates.launch()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -253,30 +249,26 @@ final class ZapApp: NSObject, NSApplicationDelegate, ObservableObject, NSMenuDel
         youtube.submenu = skips
         menu.addItem(updates.menuItem(enabled:!working))
         if !trusted { add("Enable element inspection…", "accessibility", #selector(requestAccessibility)) }
-        add(SMAppService.mainApp.status == .enabled ? "Disable launch at login…" : "Launch at login…",
-            "power.circle", #selector(login))
+        if MacUpgrade.installedHere {
+            let approval = LoginStartup.needsApproval, configured = LoginStartup.configured
+            if approval {
+                add("Review login permission…", "exclamationmark.circle", #selector(loginSettings))
+            }
+            if configured || !approval {
+                add(configured ? "Disable launch at login…" : "Launch at login…",
+                    "power.circle", #selector(login))
+            }
+        }
         add("Quit Zap", "power", #selector(quit))
     }
-    private func setupStartup() {
-        let service = SMAppService.mainApp
-        if service.status == .notRegistered {
-            do {try service.register()}
-            catch { warn("Couldn’t add Zap to Login Items",error.localizedDescription) }
-        }
-        if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
-        LiveDNS.shared.setAutomatic(true)
-    }
+    @objc private func loginSettings() {SMAppService.openSystemSettingsLoginItems()}
     @objc private func login() {
-        let service = SMAppService.mainApp
-        let disable = service.status == .enabled
+        let disable = LoginStartup.configured
         guard confirm(disable ? "Stop launching at login?" : "Launch Zap at login?",
-            disable ? "Saved covers will appear after you start Zap manually." : "Open this copy of Zap in the menu bar when you log in. You can change this here or in Login Items.",
+            disable ? "Saved covers will appear after you start Zap manually." : "Open the installed Zap in the background when you log in. This setting follows app updates.",
             disable ? "Disable" : "Enable") else { return }
-        do {
-            if disable { try service.unregister() }
-            else if service.status != .requiresApproval { try service.register() }
-            if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
-        } catch { warn("Couldn’t change login settings",error.localizedDescription) }
+        do {try LoginStartup.set(!disable)}
+        catch {warn("Couldn’t change login settings",error.localizedDescription)}
     }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func removeLast() { if let last = rules.last { remove(last.id) } }

@@ -16,6 +16,52 @@ struct UpdateChecks {
         let response = worker.deletingLastPathComponent().appendingPathComponent("response")
         try fm.createDirectory(at:filters, withIntermediateDirectories:true)
         try fm.createDirectory(at:worker.deletingLastPathComponent(), withIntermediateDirectories:true)
+        // No service, account, real login entry or real application is touched.
+        let startup = LoginAgent(home:home)
+        func jobPresent() -> Bool {try! startup.exists()}
+        precondition(!jobPresent() && startup.app.path == app.path)
+        enum Cancel: Error {case cancelled}
+        do {
+            try startup.migrate {throw Cancel.cancelled}
+            preconditionFailure()
+        } catch Cancel.cancelled {}
+        precondition(!jobPresent())
+        var removedLogin = false
+        try startup.migrate {removedLogin = true}
+        precondition(removedLogin && jobPresent())
+        let original = try Data(contentsOf:startup.file)
+        let config = try PropertyListSerialization.propertyList(from:original,format:nil) as! [String:Any]
+        precondition(config["ProgramArguments"] as? [String] == ["/usr/bin/open","-g",app.path,"--args","--background"])
+        precondition(config["Label"] as? String == "personal.zap.desktop.login")
+        precondition(config["RunAtLoad"] as? Bool == true && config["KeepAlive"] == nil)
+        let before = try fm.attributesOfItem(atPath:startup.file.path)[.systemFileNumber] as! NSNumber
+        for version in ["0.7.1", "0.7.2", "0.7.3", "0.7.2"] {
+            try Data(version.utf8).write(to:worker,options:.atomic)
+            try startup.set(true)
+            precondition(jobPresent())
+            let entries = try fm.contentsOfDirectory(atPath:startup.folder.path)
+            let after = try fm.attributesOfItem(atPath:startup.file.path)[.systemFileNumber] as! NSNumber
+            precondition(entries == [startup.file.lastPathComponent] && before == after)
+        }
+        try startup.set(false)
+        try startup.set(false)
+        precondition(!jobPresent())
+        try fm.createSymbolicLink(at:startup.file,withDestinationURL:worker)
+        for enabled in [true,false] {
+            do {try startup.set(enabled); preconditionFailure()} catch is LoginAgent.Conflict {}
+        }
+        try fm.removeItem(at:startup.file)
+        try Data("somebody else".utf8).write(to:startup.file)
+        do {try startup.set(false); preconditionFailure()} catch is LoginAgent.Conflict {}
+        try fm.removeItem(at:startup.file)
+        let locks = home.appendingPathComponent("Locks")
+        let first = try DesktopSession.acquire(in:locks)!
+        let second = try DesktopSession.acquire(in:locks)
+        precondition(second == nil)
+        try first.close()
+        let nextSession = try DesktopSession.acquire(in:locks)
+        precondition(nextSession != nil)
+        print("PASS one fixed login job through updates and rollback, refusal on conflicts, off switch and exclusive startup")
         let client = UpdateClient(worker:worker, current:"0.7.0", folder:folder)
         let body = Data("adcheck.example.org\n".utf8)
         let pkg = Data("synthetic package\n".utf8)
@@ -129,6 +175,7 @@ struct UpdateChecks {
             precondition(text == expected, text)
             precondition(process.terminationStatus == (mode == "ok" ? 0 : 1))
         }
+        try startup.set(true)
         try simulate("ok","installer\n--background --update-complete\n")
         try simulate("fail","installer\n--background --update-failed\n")
         try simulate("old","installer\n--background --update-failed\n")
@@ -138,6 +185,11 @@ struct UpdateChecks {
         try body.write(to:package)
         precondition(client.verified(release) == nil)
         try simulate("tamper","--background --update-failed\n")
+        let afterRollback = try Data(contentsOf:startup.file)
+        precondition(afterRollback == original)
+        try startup.set(false)
+        try simulate("tamper","--background --update-failed\n")
+        precondition(!jobPresent())
         print("PASS simulated upgrade, installer refusal, wrong version, stale status and package tampering")
     }
 }

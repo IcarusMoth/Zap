@@ -24,7 +24,7 @@ for name in "$desktop" "$safari"; do
     for folder in "$apps" "$stage"; do
         test "$(plutil -extract CFBundleIdentifier raw "$folder/$name/Contents/Info.plist")" = "$ident"
     done
-    test "$(plutil -extract CFBundleShortVersionString raw "$stage/$name/Contents/Info.plist")" = 0.7.1
+    test "$(plutil -extract CFBundleShortVersionString raw "$stage/$name/Contents/Info.plist")" = 0.7.2
 done
 test ! -L "$chrome"
 python3 - "$chrome" "$stage/Chrome" <<'PY'
@@ -32,10 +32,10 @@ from pathlib import Path
 import json,sys
 old,new=map(Path,sys.argv[1:])
 raw=json.loads((old/'manifest.json').read_text())
-assert raw['name']=='Zap' and raw['version'] in ('0.5.0','0.6.0','0.6.1','0.7.0','0.7.1')
+assert raw['name']=='Zap' and raw['version'] in ('0.5.0','0.6.0','0.6.1','0.7.0','0.7.1','0.7.2')
 path=new/'manifest.json'
 m=json.loads(path.read_text())
-assert m['name']=='Zap' and m['version']=='0.7.1' and 'nativeMessaging' in m['permissions']
+assert m['name']=='Zap' and m['version']=='0.7.2' and 'nativeMessaging' in m['permissions']
 # Existing unpacked Chrome has a path-based ID. Keep it, along with the
 # profile's DNR rules and storage. New installs use the packaged public key.
 if 'key' not in raw:
@@ -44,7 +44,8 @@ if 'key' not in raw:
 else:
     assert m['key']==raw['key']
 PY
-xcrun swiftc -module-cache-path .build/mac-cache tools/MacUpdate.swift -o "$stage/quit"
+cp tools/MacUpdate.swift "$stage/main.swift"
+xcrun swiftc -module-cache-path .build/mac-cache mac/{RouteProtocol,LoginAgent}.swift "$stage/main.swift" -o "$stage/quit"
 if [[ "${1:---check}" != --install ]]; then echo "Preflight passed. Installed copies untouched."; exit 0; fi
 mkdir "$stage/previous"
 "$stage/quit"
@@ -69,7 +70,7 @@ for name in "$desktop" "$safari" "Chrome"; do
     mv "$stage/$name" "$path"
     if [[ "$name" != Chrome ]]; then codesign --verify --deep --strict "$path"; fi
 done
-open "$apps/$desktop" --args --setup-startup
+open -g "$apps/$desktop" --args --background --update-complete
 trap - ERR
 echo "Previous versions saved under $stage/previous"
 for name in ZapRules ZapYouTube; do

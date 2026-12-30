@@ -12,3 +12,9 @@ for (name,identifier) in [("Zap for Safari","personal.zap.safari"),("Zap","perso
         guard app.isTerminated else {exit(2)}
     }
 }
+
+// The old bookmark may follow the backup after a move. Transfer it while
+// the installed path still resolves to the previous release.
+let login = LoginAgent(home:FileManager.default.homeDirectoryForCurrentUser)
+do {try login.migrateEarlierItems()}
+catch {NSWorkspace.shared.open(login.app); exit(3)}

@@ -1,8 +1,8 @@
-# Zap 0.7.1
+# Zap 0.7.2
 
 Zap blocks ad requests in desktop apps and browsers. It includes Live DNS, manual element selection, browser filtering and optional YouTube sponsorship skipping.
 
-[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.1/Zap-0.7.1-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.1/Zap-0.7.1-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
+[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.2/Zap-0.7.2-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.2/Zap-0.7.2-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
 
 Both installers include the desktop app and add-ons for Chrome, Edge and Firefox Developer Edition. The Mac package also includes Zap for Safari. Neither installer has a commercial platform signature. The Mac apps use local signatures. Enable protection and grant browser permissions after installation.
 
@@ -47,7 +47,7 @@ Zap uses creator-labeled chapters locally and community timestamps when availabl
 
 1. **Mac** — Open Zap in `~/Applications` and choose the lightning bolt → **Automatic protection…**. The installer supports both Apple Silicon and Intel. The standalone Mac ZIP is for Apple Silicon. **Windows** — Open Zap from Start and choose **Automatic protection** in the tray menu. If using the ZIP, extract it fully and open Zap.exe.
 2. **Maximum** selects 62,749 exact hostnames. The status line shows the active count. Use **Review hosts** to see the proposed names. Choose **Enable protection…**, **Expand protection…** or **Switch to maximum…** and approve the operating system request. The two smaller profiles contain 13,332 and 1,032 names. These counts overlap. Existing mappings are skipped.
-3. **Automatic startup** — On the Mac, choose **Launch at login…** from the bolt and **Automatic protection → Live DNS → Start Live DNS with Zap**. Approve the helper once. Keep the approved build in Applications. On Windows, choose **Startup… → Enable both…** from the tray icon. Approve the administrator prompt once. See [Windows DNS requirements and recovery](dns/windows/README.md). Live DNS uses its own Maximum list, independent of your hosts selection.
+3. **Automatic startup** — On the Mac, choose **Launch at login…** from the bolt and **Automatic protection → Live DNS → Start Live DNS with Zap**. Approve the helper once. Keep the app in `~/Applications`. Zap uses one background item targeting `~/Applications/Zap.app` across updates. Check **Login Items → Allow in the Background** if macOS requests approval. On Windows, choose **Startup… → Enable both…** from the tray icon. Approve the administrator prompt once. See [Windows DNS requirements and recovery](dns/windows/README.md). Live DNS uses its own Maximum list, independent of your hosts selection.
 4. Fully quit and reopen the affected apps to clear existing connections. Install the [Chrome, Edge or Firefox companion](browser/README.md) or [Safari content blocker](safari/README.md) separately in each desired profile. These can block individual requests and hide page elements that share a host with normal content. Firefox Developer Edition can install the local XPI persistently on an already configured development profile. Regular Firefox requires Mozilla signing for a permanent installation. Safari requires opting in to unsigned extensions again after quitting Safari.
 
 Desktop builds are locally signed on the Mac and unsigned on Windows. No subscription or Apple Developer membership is required. Keep the installed Mac app at a stable path. The combined app includes all the controls previously offered in the separate Protection window.
@@ -111,6 +111,8 @@ After building the archives, run `bash tools/installer/package-mac.sh` for the u
 ```sh
 tests/run.sh
 tests/startup/run.sh
+xcrun swiftc -swift-version 5 -module-cache-path .build/mac-cache mac/[A-Z]*.swift mac/tests/UpdateChecks.swift -o .build/test-updates
+.build/test-updates
 tests/automatic/run.sh
 tests/mac/interface.sh --render
 tests/automatic/dns.sh
