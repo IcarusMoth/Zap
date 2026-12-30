@@ -59,6 +59,25 @@ inline bool publish(const wstring &path,const std::string &data) {
     return read(path,current) && current==data;
 }
 
+inline bool playbackEnabled() {
+    auto dir=directory();
+    std::string data;
+    return !dir.empty() && read(dir+L"playback-enabled.txt",data,1) && data=="1";
+}
+
+inline bool setPlayback(bool enabled) {
+    auto dir=directory();
+    if(dir.empty()) return false;
+    auto forget=[&](const wchar_t *leaf) {
+        auto path=dir+leaf;
+        std::string data;
+        return read(path,data,64) && (DeleteFileW(path.c_str()) || GetLastError()==ERROR_FILE_NOT_FOUND);
+    };
+    if(!forget(L"playback-until.txt")) return false;
+    if(enabled) return publish(dir+L"playback-enabled.txt","1");
+    return forget(L"playback-enabled.txt");
+}
+
 inline YouTubeSkips youtubeSkips() {
     auto dir=directory();
     std::string data;

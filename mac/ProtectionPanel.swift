@@ -30,6 +30,38 @@ final class ProtectionController: NSObject, ObservableObject {
     @Published var draftHost = ""
     @Published var temporary = false
     @Published var exceptionStatus: String?
+    @Published private(set) var playback = false
+    private var playerPack = Set<String>()
+
+    func togglePlayback() {
+        guard let snapshot, !busy else {return}
+        let enable = !playback
+        let confirm = NSAlert()
+        confirm.messageText = enable ? "Enable streaming compatibility?" : "Turn off streaming compatibility?"
+        confirm.informativeText = (enable ?
+            "Move automatic blocks for imasdk.googleapis.com and pubads.g.doubleclick.net to Live DNS. Other apps can reach both hosts during playback access or whenever Live DNS is off." :
+            "Stop temporary playback access and restore the automatic blocks Zap moved.") +
+            "\n\nChanges to the hosts file affect all users and require administrator approval. Manual rules and exceptions stay in place."
+        confirm.addButton(withTitle:enable ? "Enable" : "Turn off")
+        confirm.addButton(withTitle:"Cancel")
+        guard confirm.runModal() == .alertFirstButtonReturn else {return}
+        busy=true
+        exceptionStatus="Updating playback settings…"
+        DispatchQueue.global(qos:.userInitiated).async {
+            let result=Result {try LocalPolicy.local.changePlayback(enable,current:snapshot)}
+            DispatchQueue.main.async {
+                self.busy=false
+                self.load()
+                switch result {
+                case .failure(let error):self.exceptionStatus=error.localizedDescription
+                case .success:
+                    self.exceptionStatus = self.playback==enable && self.snapshot != nil ?
+                        (enable && !LiveDNS.shared.active ? "Live DNS is off. These two hosts have no automatic system block." : "Reload affected tabs to apply the change.") :
+                        "Couldn’t verify the playback setting. Refresh and check rules."
+                }
+            }
+        }
+    }
     var normalizedHost:String {
         let raw=draftHost.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
         return raw.hasSuffix(".") ? String(raw.dropLast()) : raw
@@ -102,13 +134,15 @@ final class ProtectionController: NSObject, ObservableObject {
         guard !busy else { return }
         do {
             exceptions = try LocalPolicy.local.entries()
+            playback = try LocalPolicy.local.playbackEnabled()
             // Never mix old and new lists or prevent users from removing their
             // existing rules if a local copy has changed since the last check.
             let updated = filters.flatMap {try? Lists($0)}
             let lists = try updated ?? Lists(nil)
-            let pack = lists.maximum.filter{exceptions[$0]==nil}
+            playerPack = playback ? LocalPolicy.playerHosts.intersection(lists.maximum) : []
+            let pack = lists.maximum.filter{exceptions[$0]==nil && !playerPack.contains($0)}
             var read = try Automatic.read(list: pack)
-            let learned = Set(read.active).subtracting(pack).subtracting(exceptions.keys)
+            let learned = Set(read.active).subtracting(pack).subtracting(exceptions.keys).subtracting(playerPack)
             if !learned.isEmpty { read = try Automatic(original: read.original, list: pack + learned) }
             snapshot = read
             loadedFilters = filters
@@ -185,15 +219,20 @@ final class ProtectionController: NSObject, ObservableObject {
     func apply(_ enable: Bool) {
         guard !busy, let snapshot, enable ? canApply : on else { return }
         let pending = enable ? selected.sorted() : []
+        let delegated=playback
+        let restore=enable ? playerPack : []
+        let starting = !on
         guard Set(pending).isSubset(of: snapshot.available) else { return }
         busy = true
         message = nil
         DispatchQueue.global(qos:.userInitiated).async {
             let result = Result {
                 let draft = try Automatic(original:snapshot.original, list:pending)
+                guard try LocalPolicy.local.playbackEnabled()==delegated else {throw Automatic.Failure("Playback settings changed. Refresh before applying.")}
                 let allowed=try LocalPolicy.local.entries()
                 guard pending.allSatisfy({allowed[$0]==nil}) else {throw Automatic.Failure("Exceptions changed. Refresh before applying.")}
                 try draft.apply(enable:enable)
+                if delegated && (!enable || starting) {try LocalPolicy.local.rememberPlayback(restore)}
                 if !enable {try LocalPolicy.local.resetAutomaticRestores()}
                 try LocalPolicy.local.reconcileDesktop(Set(pending + (try HostRules.active())))
             }
@@ -365,6 +404,15 @@ struct ProtectionView: View {
     private var nextExpiry: Int64? {model.exceptions.values.filter{$0>0}.min()}
     private var exceptions: some View {
         VStack(alignment:.leading,spacing:13) {
+            Button(action:model.togglePlayback) {
+                HStack {
+                    Image(systemName:"play.rectangle")
+                    Text("Streaming compatibility")
+                    Spacer()
+                    Text(model.playback ? "On" : "Off").foregroundStyle(dim)
+                    Image(systemName:"chevron.right").font(.system(size:10)).foregroundStyle(dim)
+                }.padding(11).background(.white.opacity(0.075),in:RoundedRectangle(cornerRadius:10))
+            }.buttonStyle(.plain).disabled(model.snapshot==nil)
             Text("Allow an exact hostname in Live DNS and connected browsers. Other subdomains keep their own rules.")
                 .lineSpacing(2).fixedSize(horizontal:false,vertical:true)
             TextField("Hostname",text:$model.draftHost).textFieldStyle(.plain).padding(11)

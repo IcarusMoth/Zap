@@ -4,10 +4,25 @@
 // Exercise the packaged JavaScript in separate WebKit worlds. No window,
 // profile, player requests, media files or navigation to a real site.
 @interface PlayerCheck : NSObject <WKNavigationDelegate>
+@property BOOL streaming;
 @end
 
 @implementation PlayerCheck
 - (void)webView:(WKWebView *)view didFinishNavigation:(WKNavigation *)navigation {
+    if (self.streaming) {
+        [view evaluateJavaScript:@"window.firstRead === false && window.hasAdBlocker === 'changed'"
+            completionHandler:^(id result,NSError *error) {
+                if (error || ![result isEqual:@YES]) { NSLog(@"Playback flag failed: %@",error); exit(2); }
+                [view callAsyncJavaScript:@"return window.validRequest === true;"
+                    arguments:@{} inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld
+                    completionHandler:^(id result, NSError *error) {
+                        if (error || ![result isEqual:@YES]) { NSLog(@"Playback request failed: %@",error); exit(2); }
+                        puts("PASS WebKit early playback flag, type safety and isolated DNS request.");
+                        exit(0);
+                    }];
+            }];
+        return;
+    }
     NSString *test =
         @"const main = document.querySelector('video');"
          "const player = main.parentElement;"
@@ -59,7 +74,8 @@
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
-        if (argc != 2) return 1;
+        BOOL streaming = argc==3 && strcmp(argv[2],"--streaming")==0;
+        if (argc != 2 && !streaming) return 1;
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyProhibited];
         WKWebViewConfiguration *config = [WKWebViewConfiguration new];
         config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
@@ -68,6 +84,7 @@ int main(int argc, const char *argv[]) {
         NSDictionary *manifest = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         for (NSDictionary *script in manifest[@"content_scripts"]) {
           for (NSString *name in script[@"js"]) {
+            if ([name hasPrefix:@"playback"] != streaming) continue;
             NSString *file = [path stringByAppendingPathComponent:name];
             NSString *source = [NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:nil];
             if (!source) return 1;
@@ -76,6 +93,12 @@ int main(int argc, const char *argv[]) {
             NSString *wrapped = [NSString stringWithFormat:
                 @"((location) => {\n%@\n})({protocol:'https:',hostname:'www.youtube.com',"
                  "href:'https://www.youtube.com/watch?v=zap-test-00'});", source];
+            if (streaming) {
+                wrapped = [NSString stringWithFormat:
+                    @"((location,browser)=>{globalThis.browser=browser;\n%@\n})({origin:'https://www.paramountplus.com'},"
+                     "{runtime:{sendMessage:async m=>{window.validRequest=m.kind==='playerActive'"
+                     "&&Object.keys(m).length===1;return {ok:true};}}});",source];
+            }
             if ([name isEqual:@"sponsor-player.js"]) {
                 wrapped = [@"globalThis.browser={storage:{local:{get:async()=>({sponsorMode:'on'})},"
                            "onChanged:{addListener(){}}},runtime:{sendMessage:async m=>"
@@ -93,7 +116,12 @@ int main(int argc, const char *argv[]) {
         __attribute__((objc_precise_lifetime)) PlayerCheck *delegate = [PlayerCheck new];
         __attribute__((objc_precise_lifetime)) WKWebView *view = [[WKWebView alloc]
             initWithFrame:NSMakeRect(0, 0, 480, 320) configuration:config];
+        delegate.streaming = streaming;
         view.navigationDelegate = delegate;
+        if (streaming) {
+            [view loadHTMLString:@"<!doctype html><script>window.hasAdBlocker=true;window.firstRead=window.hasAdBlocker;"
+                                  "window.hasAdBlocker='changed';</script>" baseURL:nil];
+        } else
         [view loadHTMLString:
             @"<!doctype html><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; script-src 'unsafe-inline'\">"
              "<script>var ytInitialPlayerResponse={videoDetails:{videoId:'test'},adSlots:[],adPlacements:[],playerAds:[]};</script>"

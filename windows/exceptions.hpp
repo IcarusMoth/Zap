@@ -90,7 +90,7 @@ inline bool hostMarkers(std::string_view bytes,HostMarkers &markers) {
 // record or duplicate must leave the entire file unchanged.
 inline bool changeHostException(std::string &bytes,std::string_view host,bool add,
                                 std::string_view base,std::string_view expanded,
-                                std::string_view maximum,std::string_view suffixes) {
+                                std::string_view maximum,std::string_view suffixes,bool playback=false) {
     HostMarkers markers;
     if(!validDomain(host) || !hostMarkers(bytes,markers) ||
        activeState(bytes,learnedTags)==Automatic::damaged ||
@@ -135,9 +135,9 @@ inline bool changeHostException(std::string &bytes,std::string_view host,bool ad
         } else {
             // Determine the current profile with the exception still active,
             // then restore only this domain when the current list contains it.
-            auto previous=planProtection(bytes,base,expanded,maximum);
+            auto previous=planProtection(bytes,base,expanded,maximum,playback);
             if(previous.installed.state==Automatic::on) {
-                auto current=planProtection(next,base,expanded,maximum);
+                auto current=planProtection(next,base,expanded,maximum,playback);
                 bool recognized=false;
                 for(auto level:{Protection::maximum,Protection::expanded,Protection::base}) {
                     if(!previous.batch(level).ready() ||

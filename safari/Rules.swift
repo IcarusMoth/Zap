@@ -41,10 +41,11 @@ enum SafariRules {
         }
     }
 
-    // The bundled pack is already valid JSON. Append two narrow rules per
-    // exact hostname without allocating tens of thousands of dictionaries.
+    // Place learned blocks first so WebKit's bundled ignore-previous-rules
+    // still protects playback. Explicit user exceptions always come last.
+    // The pack is already valid JSON, so splice the array without decoding it.
     static func merged(base:Data, data:Data, now:Int64) -> Data? {
-        guard base.last == 93, base.count > 2,
+        guard base.first == 91, base.last == 93, base.count > 2,
               let policy = try? JSONDecoder().decode(Snapshot.self,from:data),
               policy.blocked.count <= 16384, policy.allowed.count <= 16384,
               policy.blocked.allSatisfy(valid),
@@ -52,17 +53,21 @@ enum SafariRules {
         let allowed = Set(policy.allowed.compactMap{ name,expiry in expiry == 0 || expiry > now ? name : nil })
         let blocked = Set(policy.blocked).subtracting(allowed)
         guard !blocked.isEmpty || !allowed.isEmpty else {return nil}
-        var output = base
-        output.removeLast()
+        var output = Data(capacity:base.count + (blocked.count + allowed.count) * 400)
+        output.append(91)
+        func separator() { if output.count > 1 { output.append(44) } }
         func add(_ name:String,_ action:String) {
             // ASCII DNS labels validated above. Escape dots for JSON + regex.
             let escaped = name.replacingOccurrences(of:".",with:#"\\."#)
             let types = #""image","style-sheet","script","font","media","raw","svg-document","fetch","ping""#
             for (scheme,kinds) in [("https?",types),("wss?",#""websocket""#)] {
-                output.append(contentsOf:#",{"trigger":{"url-filter":"^\#(scheme)://\#(escaped)(:[0-9]+)?/","resource-type":[\#(kinds)]},"action":{"type":"\#(action)"}}"#.utf8)
+                separator()
+                output.append(contentsOf:#"{"trigger":{"url-filter":"^\#(scheme)://\#(escaped)(:[0-9]+)?/","resource-type":[\#(kinds)]},"action":{"type":"\#(action)"}}"#.utf8)
             }
         }
         for name in blocked.sorted() {add(name,"block")}
+        separator()
+        output.append(base.dropFirst().dropLast())
         for name in allowed.sorted() {add(name,"ignore-previous-rules")}
         output.append(93)
         return output

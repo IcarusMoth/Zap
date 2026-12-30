@@ -58,12 +58,12 @@ async function refresh(w){
   // Simulate interrupted installation, stale dynamic rules and script removal.
   await b.evaluate(async()=>{
     const dnr=chrome.declarativeNetRequest;
-    await dnr.updateEnabledRulesets({disableRulesetIds:['delivery']});
+    await dnr.updateEnabledRulesets({disableRulesetIds:['delivery','playback']});
     await dnr.updateDynamicRules({removeRuleIds:(await dnr.getDynamicRules()).map(r=>r.id)});
     await chrome.scripting.unregisterContentScripts();
   });
   test=await refresh(b);
-  assert.deepEqual(test.pack,['delivery']);assert.equal(test.scripts,2);assert.equal(test.rules.length,4);
+  assert.deepEqual(test.pack.sort(),['delivery','playback']);assert.equal(test.scripts,3);assert.equal(test.rules.length,4);
   fs.writeFileSync(path.join(local,'exceptions.txt'),name+'\n');
   fs.writeFileSync(path.join(local,'learned-dns.txt'),'ads.requestsite.org\n');
   test=await refresh(b);

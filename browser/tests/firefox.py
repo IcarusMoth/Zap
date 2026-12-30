@@ -1,6 +1,4 @@
-"""Optional headless Firefox integration test with a temporary profile, local
-fixtures and two test-only DNR addresses. Never opens a user's normal profile.
-"""
+"""Optional headless Firefox integration test with a temporary profile and local fixtures."""
 import http.server
 import contextlib
 import uuid
@@ -17,6 +15,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 BROWSER = os.environ.get("FIREFOX", "/Applications/Firefox.app/Contents/MacOS/firefox")
 hits = []
+stream_hits = []
+stream_path = "/ondemand/dash/content/42/vid/show/streams/fixture/manifest.mpd"
+tracker_path = "/ondemand/dash/content/42/vid/show/streams/fixture/tracking"
 
 # The page itself snapshots the very first assignment. Reading it from
 # WebDriver after navigation could mask a late hook or an isolated-world hook.
@@ -77,6 +78,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             mime = "text/html"
         elif self.path.split("?")[0] == "/watch":
             payload, mime = PLAYER, "text/html"
+        elif self.path == "/stream":
+            payload = f"""<!doctype html><script>
+const observed = document.documentElement.dataset;
+window.hasAdBlocker = true;
+observed.flag = String(window.hasAdBlocker);
+window.hasAdBlocker = 'player state';
+observed.nonBoolean = window.hasAdBlocker;
+function probe(path, field) {{
+  fetch('http://pubads.g.doubleclick.test:' + location.port + path)
+    .then(r => r.text()).then(value => observed[field] = value, () => observed[field] = 'blocked');
+}}
+probe('{stream_path}', 'stream');
+probe('{tracker_path}', 'tracker');
+</script>""".encode()
+            mime = "text/html"
+        elif self.path in (stream_path, tracker_path):
+            stream_hits.append(self.path)
+            payload, mime = b"received", "text/plain"
         elif self.path in ("/youtubei/v1/player", "/ordinary"):
             payload = json.dumps({"adPlacements":[{}],"adSlots":[{}],"playerAds":[{}],
                                   "videoDetails":{"videoId":"test"},"playabilityStatus":{"status":"OK"}}).encode()
@@ -89,6 +108,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         self.send_response(200)
         self.send_header("Content-Type", mime)
+        if self.path in (stream_path, tracker_path):
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
@@ -134,6 +155,26 @@ def check_player(command, url, active):
         assert run(state) == normal
 
 
+def check_stream(command, url, installed, supported=True):
+    stream_hits.clear()
+    command("WebDriver:Navigate", url=url)
+    for _ in range(60):
+        state = command("WebDriver:ExecuteScript", script="""
+            const d = document.documentElement.dataset;
+            return [d.flag,d.nonBoolean,d.stream,d.tracker];
+        """, args=[], newSandbox=True)["value"]
+        if all(state):
+            break
+        time.sleep(0.05)
+    active = installed and supported
+    expected = ["false" if active else "true", "player state",
+                "received" if active or not installed else "blocked",
+                "blocked" if installed else "received"]
+    assert state == expected, (url, state, expected)
+    expected_hits = [stream_path, tracker_path] if not installed else ([stream_path] if active else [])
+    assert sorted(stream_hits) == sorted(expected_hits), (url, stream_hits)
+
+
 def test(work, server, cleanup):
     host_name='com.zap.fixture' + uuid.uuid4().hex
     with socket.socket() as portfinder:
@@ -167,12 +208,13 @@ def test(work, server, cleanup):
         "network.proxy.type": 1, "network.proxy.http":"127.0.0.1", "network.proxy.http_port":1,
         "network.proxy.ssl":"127.0.0.1", "network.proxy.ssl_port":1,
         "network.proxy.no_proxies_on":"localhost,127.0.0.1,.test", "network.dns.disablePrefetch": True,
-        "network.dns.localDomains":"ads.learn.test,publisher.test,unrelated.test,www.youtube.test",
+        "network.dns.localDomains":"ads.learn.test,publisher.test,unrelated.test,www.youtube.test,"
+                                   "www.paramountplus.test,pubads.g.doubleclick.test",
         "network.captive-portal-service.enabled": False, "network.connectivity-service.enabled":False,
     }
     (profile / "user.js").write_text("".join(
         'user_pref(' + json.dumps(k) + ', ' + json.dumps(v) + ');\n' for k,v in prefs.items()))
-    # Use one exact URL and one third-party hostname that cannot leave loopback.
+    # All synthetic network targets resolve to loopback only.
     addon = work / "test.xpi"
     with zipfile.ZipFile(ROOT / "dist/Zap-firefox.zip") as src, zipfile.ZipFile(addon, "w") as out:
         for f in src.namelist():
@@ -180,16 +222,32 @@ def test(work, server, cleanup):
             # Remap only the packaged scripts' origin checks and matches in
             # this disposable XPI. Exercise the real registration code.
             if f in ("youtube-registration.js", "youtube-response.js", "youtube-player.js"):
-                for host in (b"youtube", b"youtube-nocookie", b"youtubei.googleapis"):
+                for host in (b"youtube", b"youtube-nocookie", b"youtubei.googleapis", b"paramountplus", b"cbs"):
                     for dot in (b".", rb"\."):
                         data = data.replace(host + dot + b"com", host + dot + b"test")
                 data = data.replace(b"https:", b"http:")
+            if f == "playback.js":
+                data = data.replace(b"https:", b"http:").replace(
+                    rb"\.com$", rb"\.test:" + str(server.server_port).encode() + b"$")
             # Isolate the test from any installed Zap native host.
-            if f in ("sharing.js", "sponsor-background.js"):
+            if f in ("sharing.js", "sponsor-background.js", "playback-background.js"):
                 data=data.replace(b"com.zap.desktop", host_name.encode())
+            if f == "playback.json":
+                # Preserve the packaged resource types, paths, priorities, actions
+                # and initiator scoping. Only change the network origin to loopback.
+                rules = json.loads(data)
+                for rule in rules:
+                    cond = rule["condition"]
+                    cond["initiatorDomains"] = [s.replace("paramountplus.com", "paramountplus.test")
+                                                 for s in cond["initiatorDomains"]]
+                    cond["regexFilter"] = cond["regexFilter"].replace(
+                        r"^https://pubads\.g\.doubleclick\.net/",
+                        r"^http://pubads\.g\.doubleclick\.test:" + str(server.server_port) + "/")
+                data = json.dumps(rules).encode()
             if f == "delivery.json":
                 rules = json.loads(data)
                 for cond in ({"urlFilter":"|http://127.0.0.1:" + str(server.server_port) + "/ad.js^"},
+                             {"requestDomains":["pubads.g.doubleclick.test"]},
                              {"requestDomains":["localhost"],"domainType":"thirdParty"}):
                     cond["excludedResourceTypes"] = ["main_frame"]
                     rules.append({"id":len(rules)+1,"priority":1,"action":{"type":"block"},"condition":cond})
@@ -235,6 +293,7 @@ def test(work, server, cleanup):
             print("Firefox", session["capabilities"]["browserVersion"], flush=True)
             origin = "http://127.0.0.1:" + str(server.server_port) + "/"
             watch = origin.replace("127.0.0.1", "www.youtube.test") + "watch?v=zap-test-00"
+            playback = origin.replace("127.0.0.1", "www.paramountplus.test") + "stream"
             def check(url=origin):
                 command("WebDriver:Navigate", url=url)
                 time.sleep(0.8)
@@ -245,11 +304,15 @@ def test(work, server, cleanup):
             assert check() == ["block","block"] and sorted(hits) == ["/ad.js","/normal.js","/partner.js"], hits
             hits.clear()
             check_player(command, watch, False)
+            check_stream(command, playback, False)
             answer = command("Addon:Install",path=str(addon),temporary=True)
             time.sleep(2)
             check_player(command, watch, True)
             check_player(command, watch.replace("www.youtube.test", "unrelated.test"), False)
             print("PASS Firefox dynamic MAIN bootstrap, fetch/XHR, isolated ad mute, skip and restore, scope", flush=True)
+            check_stream(command, playback, True)
+            check_stream(command, playback.replace("www.paramountplus.test", "unrelated.test"), True, False)
+            print("PASS Firefox playback bootstrap, manifest load, tracker block and unrelated site", flush=True)
             after = check()
             print("Firefox fixture:",after,hits,flush=True)
             assert after == ["none","block"] and hits == ["/normal.js"]
@@ -268,6 +331,7 @@ def test(work, server, cleanup):
                 print("PASS Firefox native messaging fixture")
             command("Addon:Uninstall",id=answer["value"])
             check_player(command, watch, False)
+            check_stream(command, playback, False)
             hits.clear()
             assert check() == ["block","block"] and len(hits)==3
             print("PASS Firefox MV3 load, exact and third-party network prevention, cosmetic rule, removal")

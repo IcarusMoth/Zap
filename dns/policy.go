@@ -244,7 +244,7 @@ func (f *filter) command(line string) string {
 	}
 	if op == "CHECK" {
 		if f.reloadPolicy(true) == nil {
-			if f.allowed(host) {
+			if f.allowed(host) || f.playback(host) {
 				return "ALLOWED " + host
 			}
 			if f.imported(host) || f.confirmed(host) {

@@ -2,20 +2,26 @@
 import json
 import plistlib
 import subprocess
+import sys
 from pathlib import Path
 from zipfile import ZipFile
 
 here = Path(__file__).resolve().parent
 source = here.parent / 'browser' / 'src'
+sys.path.insert(0, str(source.parent))
+from streaming import safari_rules
+
 root = 'Zap for Safari.app/Contents/'
 hosts = {f'https://{name}/*' for name in (
     'youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com',
     'youtube-nocookie.com', 'www.youtube-nocookie.com')}
+playback = {f'https://{name}/*' for name in (
+    'paramountplus.com', 'www.paramountplus.com', 'cbs.com', 'www.cbs.com')}
 
 with ZipFile(here / 'dist/Zap-Safari.zip') as archive:
     app = plistlib.loads(archive.read(root + 'Info.plist'))
     assert app['CFBundleIdentifier'] == 'personal.zap.safari'
-    assert app['CFBundleVersion'] == '70' and app['CFBundleShortVersionString'] == '0.7.0'
+    assert app['CFBundleVersion'] == '71' and app['CFBundleShortVersionString'] == '0.7.1'
     for name, suffix, point, handler in (
         ('ZapRules', 'rules', 'content-blocker', 'ZapBlockerHandler'),
         ('ZapYouTube', 'youtube', 'web-extension', 'ZapYouTubeHandler')
@@ -34,9 +40,12 @@ with ZipFile(here / 'dist/Zap-Safari.zip') as archive:
         binary = plug + 'MacOS/' + info['CFBundleExecutable']
         assert archive.read(binary) == (here / 'dist' / binary).read_bytes()
         expected = {'com.apple.security.app-sandbox':True}
-        leaf = 'safari-rules.json' if suffix == 'rules' else 'sponsor-mode.txt'
+        read = ['safari-rules.json'] if suffix == 'rules' else ['sponsor-mode.txt', 'playback-enabled.txt']
         expected['com.apple.security.temporary-exception.files.home-relative-path.read-only'] = [
-            '/Library/Application Support/Zap/' + leaf]
+            '/Library/Application Support/Zap/' + leaf for leaf in read]
+        if suffix == 'youtube':
+            expected['com.apple.security.temporary-exception.files.home-relative-path.read-write'] = [
+                '/Library/Application Support/Zap/playback-until.txt']
         actual = subprocess.check_output(
             ['codesign','-d','--entitlements','-','--xml',str((here / 'dist' / plug).parent)],
             stderr=subprocess.DEVNULL)
@@ -44,6 +53,9 @@ with ZipFile(here / 'dist/Zap-Safari.zip') as archive:
         if suffix == 'rules':
             assert archive.read(resources + 'blockerList.json') == (here / '.build/blockerList.json').read_bytes()
             rules = json.loads(archive.read(resources + 'blockerList.json'))
+            allowances = [r for r in rules if r['action']['type'] == 'ignore-previous-rules']
+            assert allowances == safari_rules()
+            assert rules[-len(allowances)-2:-2] == allowances
             cosmetic = [r['action']['selector'] for r in rules if r['action']['type'] == 'css-display-none']
             assert len(cosmetic) == 2 and '[data-native-ad-id]' in cosmetic[0] and 'ytm-ad-slot-renderer' in cosmetic[1]
             for item in rules:
@@ -58,16 +70,20 @@ with ZipFile(here / 'dist/Zap-Safari.zip') as archive:
         assert manifest['version'] == app['CFBundleShortVersionString']
         assert manifest['permissions'] == ['storage','nativeMessaging','alarms']
         assert manifest['optional_host_permissions'] == ['https://sponsor.ajay.app/*']
-        assert manifest['background'] == {'scripts':['sponsor-background.js'], 'persistent':False}
+        assert manifest['background'] == {'scripts':['sponsor-background.js', 'playback-background.js'], 'persistent':False}
         assert archive.read(resources + manifest['action']['default_popup']) == (here / 'sponsor.html').read_bytes()
-        assert set(manifest['host_permissions']) == hosts
-        assert len(manifest['content_scripts']) == 2
-        scripts = (['youtube-response.js'], ['youtube-player.js','sponsor-player.js'])
-        for item, names, world in zip(manifest['content_scripts'], scripts, ('MAIN', 'ISOLATED')):
-            assert set(item['matches']) == hosts
+        assert set(manifest['host_permissions']) == hosts | playback
+        scripts = [(['youtube-response.js'], 'MAIN', hosts, True),
+                   (['youtube-player.js','sponsor-player.js'], 'ISOLATED', hosts, True),
+                   (['playback.js'], 'MAIN', playback, False),
+                   (['playback-session.js'], 'ISOLATED', playback, False)]
+        assert len(manifest['content_scripts']) == len(scripts)
+        for item, (names, world, scope, frames) in zip(manifest['content_scripts'], scripts):
+            assert set(item['matches']) == scope
             assert item['world'] == world and item['js'] == names
-            assert item['run_at'] == 'document_start' and item['all_frames'] is True
-        for filename in (*scripts[0], *scripts[1], 'sponsor-background.js', 'sponsor-toggle.js',
+            assert item['run_at'] == 'document_start' and item['all_frames'] is frames
+        pages = [name for names, *_ in scripts for name in names]
+        for filename in (*pages, *manifest['background']['scripts'], 'sponsor-toggle.js',
                          'popup.css', *manifest['icons'].values()):
             assert archive.read(resources + filename) == (source / filename).read_bytes(), filename
-print('Verified both Safari extensions, rule pack, YouTube host scope and packaged scripts.')
+print('Verified Safari extensions, rule pack, YouTube and playback scope, entitlements and scripts.')

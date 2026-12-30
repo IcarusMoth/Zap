@@ -54,8 +54,8 @@ inline std::string_view resourceText(unsigned id) {
     return data && size && size<=maxListBytes?std::string_view(data,size):std::string_view{};
 }
 
-inline ProtectionPlan bundledProtection(std::string_view contents) {
-    return planProtection(contents,resourceText(3),resourceText(5),resourceText(6));
+inline ProtectionPlan bundledProtection(std::string_view contents,bool playback=false) {
+    return planProtection(contents,resourceText(3),resourceText(5),resourceText(6),playback);
 }
 inline const wchar_t *protectionArgument(Protection choice) {
     if(choice==Protection::disabled) return L"--disable-automatic";
@@ -129,7 +129,11 @@ inline int authorizedAutomatic(Protection choice,std::wstring_view expected) {
     File file;
     std::string current;
     if(!readHosts(file,current)) return 4;
-    auto options=bundledProtection(current);
+    // Reconstruct the preview from bundled resources. The elevated process
+    // never reads personal settings or accepts a hostname for this change.
+    bool playback=expected.substr(0,2)==L"P-";
+    if(playback) expected.remove_prefix(2);
+    auto options=bundledProtection(current,playback);
     if(!options.changes(choice) || wide(options.token(choice))!=expected) return 4;
     const auto &plan=options.batch(choice);
     auto count=std::to_wstring(plan.domains.size());
@@ -142,6 +146,7 @@ inline int authorizedAutomatic(Protection choice,std::wstring_view expected) {
     prompt+=L"\n\nThis edits the Windows hosts file for all apps and users. "
             L"Existing manual and external mappings stay in place.";
     if(!disable) prompt+=L" Blocks persist after quitting Zap. Shared services may be affected.";
+    if(playback && !disable) prompt+=L" Two streaming hosts rely on Live DNS.";
     auto label=disable?L"Disable protection":replace?L"Switch list":L"Enable protection";
     if(choose(L"Automatic protection",prompt,{{101,label,true}})!=101) return 3;
     // Refuse a stale preview. The token can reject a changed set of domains
@@ -208,7 +213,7 @@ inline int authorizedLearning(std::wstring_view request,bool add) {
 
 // The privileged operation receives one domain, never a path to an
 // exceptions file. Recompute the entire single edit from trusted inputs.
-inline int authorizedException(std::wstring_view raw,bool add) {
+inline int authorizedException(std::wstring_view raw,bool add,bool playback=false) {
     if(!elevated()) return 2;
     auto host=exceptionHost(raw);
     if(host.empty() || wide(host)!=raw) return 2;
@@ -218,7 +223,7 @@ inline int authorizedException(std::wstring_view raw,bool add) {
         L"Restore this host to the current list or its previous individual rule for all users.");
     if(choose(L"Host exception",prompt,{{101,action,true}})!=101) return 3;
     return commitHosts([&](std::string &contents) {
-        return changeHostException(contents,host,add,resourceText(3),resourceText(5),resourceText(6),resourceText(7));
+        return changeHostException(contents,host,add,resourceText(3),resourceText(5),resourceText(6),resourceText(7),playback);
     });
 }
 
@@ -226,6 +231,7 @@ inline int helperArgument(int argc,wchar_t **argv) {
     if(argc!=3) return 2;
     if(!wcscmp(argv[1],L"--allow-host")) return authorizedException(argv[2],true);
     if(!wcscmp(argv[1],L"--unallow-host")) return authorizedException(argv[2],false);
+    if(!wcscmp(argv[1],L"--unallow-playback-host")) return authorizedException(argv[2],false,true);
     if(!wcscmp(argv[1],L"--learn-host")) return authorizedLearning(argv[2],true);
     if(!wcscmp(argv[1],L"--forget-host")) return authorizedLearning(argv[2],false);
     for(auto type:{Protection::disabled,Protection::base,Protection::expanded,Protection::maximum})

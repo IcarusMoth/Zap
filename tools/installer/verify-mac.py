@@ -14,7 +14,7 @@ from zipfile import ZipFile
 here = Path(__file__).resolve().parent
 project = here.parents[1]
 release = project / 'dist'
-version = '0.7.0'
+version = '0.7.1'
 minimum = '14.8.9'
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('package', type=Path, nargs='?',
@@ -63,7 +63,7 @@ def check_apps(apps):
             if path.is_file() and 'Resources' in path.parts:
                 assert z.read(str(path.relative_to(apps))) == path.read_bytes(), path
     count = len(json.loads((rules / 'Contents/Resources/blockerList.json').read_bytes()))
-    assert count == 65394
+    assert count == 65410
     print('PASS six signed universal executables, four desktop filter packs, both Safari extensions,', count, 'Safari rules')
 
 

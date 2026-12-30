@@ -215,3 +215,48 @@ try check(try !beforeExpiry.publish(to:export))
 try check(try afterExpiry.publish(to:export))
 try check(try JSONDecoder().decode(SafariSnapshot.self,from:Data(contentsOf:export))==afterExpiry)
 print("PASS Safari exact snapshot and expiry,",count,"checks total")
+
+// Only a verified automatic mapping may move to the playback lease.
+// Simulate the privileged write entirely in memory.
+let playerSource = Data("192.0.2.3 custom.example.org\n".utf8)
+let subset = ["imasdk.googleapis.com", scoped]
+func playbackDraft(_ names:[String]) throws -> Automatic {
+    let draft = try Automatic(original:playerSource,list:names)
+    if names.isEmpty {return draft}
+    let tempURL = URL(fileURLWithPath:"/private/tmp/").appendingPathComponent(UUID().uuidString)
+    defer {try? manager.removeItem(at:tempURL)}
+    return try Automatic(original:draft.prepare(enable:true,stage:tempURL).expected,list:[])
+}
+let originalPack=try playbackDraft(subset)
+try policy.write([:])
+try check(try !policy.playbackEnabled())
+rejected {
+    try policy.changePlayback(true,current:originalPack) {_ in throw Automatic.Failure("Canceled")}
+}
+try check(try !policy.playbackEnabled())
+try policy.changePlayback(true,current:originalPack) { next in
+    try check(next.outside == playerSource && next.available == [scoped])
+}
+try check(try policy.playbackEnabled() && Data(contentsOf:policy.playbackFlag) == Data("1".utf8))
+try check(try policy.entries().isEmpty)
+let lease=userFolder.appendingPathComponent("playback-until.txt")
+try Data("1800000000".utf8).write(to:lease)
+let whileEnabled=try playbackDraft([scoped])
+rejected {
+    try policy.changePlayback(false,current:whileEnabled) {_ in throw Automatic.Failure("Canceled")}
+}
+try check(try policy.playbackEnabled())
+try policy.changePlayback(false,current:whileEnabled) { next in
+    try check(next.available == subset.sorted() && next.outside == playerSource)
+}
+try check(try !policy.playbackEnabled() && !manager.fileExists(atPath:lease.path))
+let dnsOnly=try playbackDraft([])
+for enable in [true,false] {
+    try policy.changePlayback(enable,current:dnsOnly) {_ in fatalError("Unexpected hosts edit")}
+    try check(try policy.playbackEnabled() == enable)
+}
+try policy.changePlayback(true,current:originalPack) {_ in }
+try policy.write(["imasdk.googleapis.com":0])
+try policy.changePlayback(false,current:whileEnabled) {_ in fatalError("Restored an exception")}
+try check(try policy.entries()==["imasdk.googleapis.com":0])
+print("PASS playback opt-in, exact restoration, cancellation, exceptions and DNS-only mode,",count,"checks total")

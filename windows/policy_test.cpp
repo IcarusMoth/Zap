@@ -327,6 +327,30 @@ void checkYouTubeSkips() {
 }
 
 int main() {
+    {
+        const std::string original="# preserved\r\n127.0.0.1 local.test\r\n";
+        const auto standard=readPack("automatic.txt"),expanded=readPack("expanded.txt"),maximum=readPack("maximum.txt");
+        auto published=planProtection(original,standard,expanded,maximum);
+        for(auto level:{Protection::base,Protection::expanded,Protection::maximum}) {
+            const auto &prior=published.batch(level);
+            auto old=planProtection(prior.revised,standard,expanded,maximum);
+            assert(old.currentLevel()==level);
+            auto delegated=planProtection(prior.revised,standard,expanded,maximum,true);
+            auto &moved=delegated.batch(level);
+            assert(moved.ready() && moved.domains.size()+2==prior.domains.size());
+            auto names=prior.domains;
+            names.erase(std::remove_if(names.begin(),names.end(),playerHost),names.end());
+            assert(names==moved.domains);
+            assert(planProtection(moved.revised,standard,expanded,maximum,true).currentLevel()==level);
+            assert(planProtection(moved.revised,standard,expanded,maximum).batch(level).revised==prior.revised);
+            auto edit=moved.revised;
+            assert(changeHostException(edit,"ads.pubmatic.com",true,standard,expanded,maximum,"",true));
+            assert(changeHostException(edit,"ads.pubmatic.com",false,standard,expanded,maximum,"",true));
+            assert(edit==moved.revised);
+        }
+        assert(!playerHost("securepubads.g.doubleclick.net") && !playerHost("ads.imasdk.googleapis.com"));
+        assert(planProtection(original,standard,expanded,maximum,true).currentLevel()==Protection::disabled);
+    }
     checkUpdates();
     checkYouTubeSkips();
     checkExceptions();

@@ -13,6 +13,7 @@ cp .build/blockerList.json .build/NOTICE.txt "$ext/Contents/Resources"
 mkdir -p "$web/Contents/Resources/icons"
 cp ../browser/src/icons/{16,32,128}.png "$web/Contents/Resources/icons"
 cp ../browser/src/youtube-{response,player}.js "$web/Contents/Resources"
+cp ../browser/src/playback.js ../browser/src/playback-{session,background}.js "$web/Contents/Resources"
 cp ../browser/src/sponsor-{player,background,toggle}.js ../browser/src/popup.css sponsor.html "$web/Contents/Resources"
 swift=(xcrun swiftc -O -swift-version 5 -target arm64-apple-macos14.0 -module-cache-path .build/cache -parse-as-library)
 "${swift[@]}" Rules.swift Handler.swift -application-extension -Xlinker -e -Xlinker _NSExtensionMain -lextension -framework Cocoa -o "$ext/Contents/MacOS/ZapRules"
@@ -36,4 +37,5 @@ python3 -B verify.py
 if [[ "${CHECK_PLAYER:-0}" = 1 ]]; then
     xcrun clang -framework WebKit -framework Cocoa -fobjc-arc PlayerCheck.m -o .build/player-check
     .build/player-check "$web/Contents/Resources"
+    .build/player-check "$web/Contents/Resources" --streaming
 fi

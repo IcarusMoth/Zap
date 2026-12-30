@@ -42,6 +42,9 @@ struct LocalPolicy {
     var file: URL {folder.appendingPathComponent("exceptions.txt")}
     var history: URL {folder.appendingPathComponent("restore-hosts.json")}
     var desktop: URL {folder.appendingPathComponent("desktop-hosts.txt")}
+    static let playerHosts: Set<String> = ["imasdk.googleapis.com","pubads.g.doubleclick.net"]
+    var playbackFlag: URL {folder.appendingPathComponent("playback-enabled.txt")}
+    private var playbackRestore: URL {folder.appendingPathComponent("playback-restore.txt")}
     private let invalid = Automatic.Failure("Couldn’t verify local rules. Check Zap’s Application Support folder.")
     private func read(_ url:URL) throws -> Data? {
         do {
@@ -55,6 +58,50 @@ struct LocalPolicy {
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         try data.write(to:url,options:.atomic)
         guard try read(url)==data else {throw invalid}
+    }
+    func playbackEnabled() throws -> Bool {
+        guard let flag = try read(playbackFlag) else {return false}
+        guard flag == Data("1".utf8) else {throw invalid}
+        return true
+    }
+    private func removeIfPresent(_ url:URL) throws {
+        if try read(url) != nil {try FileManager.default.removeItem(at:url)}
+    }
+    // Remember only mappings we actually moved, including a custom subset.
+    // The marker never becomes a browser or DNS allow-list entry.
+    func rememberPlayback(_ names:Set<String>) throws {
+        guard names.isSubset(of:Self.playerHosts) else {throw invalid}
+        try save(Data(names.sorted().joined(separator:"\n").utf8),playbackRestore)
+    }
+    func changePlayback(_ enabled:Bool,current:Automatic,
+                        apply:(Automatic)throws->Void = {try $0.apply(enable:!$0.available.isEmpty)}) throws {
+        guard try playbackEnabled() != enabled else {throw invalid}
+        let before=Set(current.active)
+        let allowed=try entries()
+        var after=before
+        if enabled {
+            try rememberPlayback(before.intersection(Self.playerHosts))
+            after.subtract(Self.playerHosts)
+        } else {
+            guard let data=try read(playbackRestore), let text=String(data:data,encoding:.ascii) else {throw invalid}
+            let restore=Set(text.split(separator:"\n").map(String.init))
+            guard restore.isSubset(of:Self.playerHosts) else {throw invalid}
+            after.formUnion(restore.subtracting(allowed.keys))
+        }
+        let draft=try Automatic(original:current.original,list:after.sorted())
+        guard draft.skipped==0 else {throw Automatic.Failure("An existing mapping conflicts with the player hosts. Review hosts.")}
+        try removeIfPresent(folder.appendingPathComponent("playback-until.txt"))
+        // Stage the preference before the privileged edit. A declined prompt
+        // must not enable playback or strand a previously approved setting.
+        if enabled {try save(Data("1".utf8),playbackFlag)}
+        else {try removeIfPresent(playbackFlag)}
+        do {
+            if after != before {try apply(draft)}
+        } catch {
+            if enabled {try removeIfPresent(playbackFlag)}
+            else {try save(Data("1".utf8),playbackFlag)}
+            throw error
+        }
     }
     static func valid(_ host:String) -> Bool {
         Automatic.valid(host) && !["blocked.zap.invalid","health.zap.invalid"].contains(host)
@@ -148,6 +195,12 @@ struct LocalPolicy {
         let isManual = try HostRules.active(in:current.original).contains(host)
         try change(host,until:until,apply:{ name,automatic,restore in
             if automatic {
+                if restore, Self.playerHosts.contains(name), try playbackEnabled() {
+                    let data=try read(playbackRestore) ?? Data()
+                    let names=Set(String(decoding:data,as:UTF8.self).split(separator:"\n").map(String.init))
+                    try rememberPlayback(names.union([name]))
+                    return
+                }
                 var hosts=Set(current.active)
                 if restore {hosts.insert(name)} else {hosts.remove(name)}
                 if hosts==Set(current.active) {return}

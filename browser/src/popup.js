@@ -14,10 +14,11 @@ async function request(values) {
     get('message').textContent = '';
     get('site').textContent = site;
     get('syncStatus').textContent = state.syncStatus || '';
+    const player = /^(www\.)?(paramountplus|cbs)\.com$/.test(site) ? 'Playback' : 'YouTube';
     get('status').textContent = paused ? 'Paused here' :
-      state.playerReady === true ? 'YouTube filters ready' : 'Browser filtering on';
+      state.playerReady === true ? player + ' filters ready' : 'Browser filtering on';
     if (state.playerReady === false) {
-      get('message').textContent = 'YouTube filters unavailable. Check site access, then reload Zap and this tab.';
+      get('message').textContent = player + ' filters unavailable. Check site access, then reload Zap and this tab.';
     }
     get('toggle').textContent = paused ? 'Resume on this site' : 'Pause on this site';
     const list = get('rules');

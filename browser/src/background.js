@@ -1,5 +1,5 @@
 'use strict';
-if (typeof importScripts === 'function') importScripts('policy.js','youtube-registration.js','sponsor-background.js','sharing.js');
+if (typeof importScripts === 'function') importScripts('policy.js','youtube-registration.js','sponsor-background.js','playback-background.js','sharing.js');
 const api = globalThis.browser || globalThis.chrome;
 const policy = globalThis.ZapPolicy;
 const dnr = api.declarativeNetRequest;
@@ -257,7 +257,7 @@ async function dispatch(m, sender) {
 }
 let edits = Promise.resolve();
 api.runtime.onMessage.addListener((message, sender, answer) => {
-  if (message?.kind === 'sponsorSegments' || message?.kind === 'sponsorStatus') return false;
+  if (message?.kind === 'playerActive' || message?.kind === 'sponsorSegments' || message?.kind === 'sponsorStatus') return false;
   const run = async () => {
     const panel = sender.id===api.runtime.id && sender.url===api.runtime.getURL('popup.html');
     if (panel && message?.kind==='state' && sharing) await sharing.check(updatePlayerScripts);

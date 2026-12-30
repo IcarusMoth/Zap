@@ -70,10 +70,11 @@ func runNative() bool {
 }
 
 type exchange struct {
-	FilterVersion string   `json:"filterVersion,omitempty"`
-	Version       int      `json:"v"`
-	Edits         []string `json:"edits"`
-	SponsorOnly   bool     `json:"sponsorOnly,omitempty"`
+	Playback      json.RawMessage `json:"playback,omitempty"`
+	FilterVersion string          `json:"filterVersion,omitempty"`
+	Version       int             `json:"v"`
+	Edits         []string        `json:"edits"`
+	SponsorOnly   bool            `json:"sponsorOnly,omitempty"`
 }
 
 type sponsorStatus struct {
@@ -106,7 +107,14 @@ func nativeMessage(r io.Reader, w io.Writer, dir, state string) {
 	var req exchange
 	reply := []byte(`{"ok":false}`)
 	if json.Unmarshal(data, &req) == nil && req.Version == 1 && len(req.Edits) <= 4096 {
-		if req.SponsorOnly {
+		if req.Playback != nil {
+			if until, err := grantPlayback(dir, data); err == nil {
+				reply, _ = json.Marshal(struct {
+					OK    bool  `json:"ok"`
+					Until int64 `json:"playbackUntil"`
+				}{true, until})
+			}
+		} else if req.SponsorOnly {
 			// Never create or lock rule files for a player or popup check.
 			if len(req.Edits) == 0 {
 				reply, _ = json.Marshal(sponsorStatus{OK: true, SponsorMode: readSponsorMode(dir)})

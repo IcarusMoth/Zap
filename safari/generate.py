@@ -7,6 +7,7 @@ import re
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'browser'))
 from build import DNS, PATHS, EMBED_NETWORKS, read_pack
+from streaming import safari_rules
 
 TYPES = ["image", "style-sheet", "script", "font", "media", "raw", "svg-document",
          "fetch", "ping"]
@@ -63,6 +64,7 @@ def compile_rules():
     for filters, third in [(PATHS, False), (paths, True)]:
         for source in filters:
             rules.extend(network(pattern, third) for pattern in path_patterns(source))
+    rules.extend(safari_rules())
     for slots, filters in [(SLOTS, {}), (VIDEO, {'if-domain': ['*youtube.com']})]:
         rules.append({'trigger': {'url-filter':'.*', **filters}, 'action': {'type':'css-display-none', 'selector':', '.join(slots)}})
     assert 1000 < len(rules) < 150000

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import zipfile
+import streaming
 
 HERE = Path(__file__).resolve().parent
 SHARED = HERE.parent / "shared"
@@ -128,19 +129,26 @@ def compile_rules(hosts, domains, paths, fixed=()):
 def manifest(firefox):
     icons = {str(n): "icons/" + str(n) + ".png" for n in (16, 32, 128)}
     out = {
-        "manifest_version": 3, "version": "0.7.0", "name": "Zap",
+        "manifest_version": 3, "version": "0.7.1", "name": "Zap",
         "description": "Block ad requests, hide ad slots and learn site-specific filters. Right-click an item to Zap it.",
         "icons": icons, "incognito": "not_allowed",
         "permissions": ["declarativeNetRequest", "storage", "scripting", "contextMenus", "activeTab", "nativeMessaging", "alarms"],
         "host_permissions": MATCHES,
         "declarative_net_request": {"rule_resources": [
-            {"id": "delivery", "enabled": True, "path": "delivery.json"}]},
+            {"id": "delivery", "enabled": True, "path": "delivery.json"},
+            {"id": "playback", "enabled": True, "path": "playback.json"}]},
+        "web_accessible_resources": [{
+            "resources": ["quiet.js", "quiet.png"],
+            "matches": ["https://*." + site + "/*" for site in streaming.SITES]}],
         "action": {"default_title": "Zap", "default_popup": "popup.html", "default_icon": icons},
         "content_scripts": [{"matches": MATCHES, "js": ["policy.js", "content.js"],
+                             "run_at": "document_start", "all_frames": False},
+                            {"matches": ["https://" + prefix + site + "/*" for site in streaming.SITES
+                                         for prefix in ("", "www.")], "js": ["playback-session.js"],
                              "run_at": "document_start", "all_frames": False}],
     }
     if firefox:
-        out["background"] = {"scripts": ["policy.js", "youtube-registration.js", "sponsor-background.js", "sharing.js", "background.js"]}
+        out["background"] = {"scripts": ["policy.js", "youtube-registration.js", "sponsor-background.js", "playback-background.js", "sharing.js", "background.js"]}
         out["browser_specific_settings"] = {"gecko": {
             "id": "companion@zap.desktop", "strict_min_version": "144.0",
             "data_collection_permissions": {"required": ["none"], "optional": ["browsingActivity"]}}}
@@ -154,6 +162,9 @@ def manifest(firefox):
 def build():
     hosts, domains, paths, fixed = read_pack(split=True)
     rules = compile_rules(hosts, domains, paths, fixed)
+    playback = streaming.rules()
+    if len(rules) + len(playback) > 30000:
+        raise ValueError("Combined rules exceed guaranteed browser capacity")
     mutable = set(domains)
     groups = [[r["id"], r["condition"]["requestDomains"]] for r in rules
               if r["condition"].get("requestDomains", [None])[0] in mutable]
@@ -173,6 +184,7 @@ licensed under CC BY-NC-SA 4.0 (https://creativecommons.org/licenses/by-nc-sa/4.
                  for f in (HERE / "src").rglob("*") if f.suffix in {".js", ".html", ".css", ".png"}}
         files.update({"manifest.json": json.dumps(manifest(target == "firefox"), indent=2).encode(),
                       "delivery.json": data, "NOTICE.txt": notice.encode(),
+                      "playback.json": json.dumps(playback, separators=(",", ":")).encode(),
                       "filter-map.json": json.dumps(groups, separators=(",", ":")).encode("ascii"),
                       "known.txt": ("\n".join(hosts) + "\n").encode("ascii")})
         archive = dest.parent / ("Zap-" + target + ".zip")

@@ -26,6 +26,9 @@ inline bool validDomain(std::string_view name) {
 }
 
 using DomainList=std::vector<std::string>;
+inline bool playerHost(std::string_view name) {
+    return name=="imasdk.googleapis.com" || name=="pubads.g.doubleclick.net";
+}
 
 inline std::string_view allowedName(std::string_view line) {
     auto prefix=line.substr(0,allowJoined.size())==allowJoined?allowJoined:allowBegin;
@@ -162,11 +165,12 @@ inline Automatic::State activeState(std::string_view bytes,SectionTags tags=auto
 
 // Scan the original file once. Ignore comments and fold ASCII aliases before
 // comparing with bundled names. Existing manual or external records always win.
-inline Automatic planAutomatic(std::string_view bytes,std::string_view bundle) {
+inline Automatic planAutomatic(std::string_view bytes,std::string_view bundle,bool playback=false) {
     auto result=activeSection(bytes,true);
     if(result.state!=Automatic::off) return result;
     auto names=parseList(bundle);
     if(names.empty()) {result.state=Automatic::damaged;return result;}
+    if(playback) names.erase(std::remove_if(names.begin(),names.end(),playerHost),names.end());
     // Normally only a few external mappings compete with tens of thousands
     // of bundled rules. Track those conflicts instead of copying the pack.
     std::unordered_set<std::string_view> skipped;
@@ -239,6 +243,12 @@ struct ProtectionPlan {
         if(choice==Protection::maximum) return maximum;
         return choice==Protection::base?base:expanded;
     }
+    Protection currentLevel() const {
+        for(auto choice:{Protection::maximum,Protection::expanded,Protection::base})
+            if(batch(choice).ready() && batch(choice).check==installed.check &&
+               batch(choice).domains==installed.domains) return choice;
+        return Protection::disabled;
+    }
     bool changes(Protection choice) const {
         if(installed.state==Automatic::damaged || !batch(choice).ready()) return false;
         return choice==Protection::disabled || batch(choice).check!=installed.check;
@@ -252,14 +262,14 @@ struct ProtectionPlan {
 };
 
 inline ProtectionPlan planProtection(std::string_view contents,std::string_view base,std::string_view expanded,
-                                    std::string_view maximum={}) {
+                                    std::string_view maximum={},bool playback=false) {
     ProtectionPlan result;
     result.installed=activeSection(contents,true);
     if(result.installed.state==Automatic::damaged) return result;
     auto original=result.installed.state==Automatic::on?std::string_view(result.installed.revised):contents;
-    result.base=planAutomatic(original,base);
-    result.expanded=planAutomatic(original,expanded);
-    result.maximum=planAutomatic(original,maximum);
+    result.base=planAutomatic(original,base,playback);
+    result.expanded=planAutomatic(original,expanded,playback);
+    result.maximum=planAutomatic(original,maximum,playback);
     if(result.installed.state==Automatic::on) {
         // Keep the section at its original location and retain the original
         // separator flag. A later list switch can restore the exact bytes,

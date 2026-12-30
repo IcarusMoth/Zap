@@ -25,6 +25,14 @@ The bridge accepts up to 4,096 host changes per update. If the browser cannot ap
 
 Use the desktop **Exceptions** control for a single network hostname. The toolbar’s site pause remains local to that profile. Use **[YouTube skips](Sponsors.md)** in the desktop app to enable paid sponsorships or creator promotions across all connected browsers. The popup shows their status and requests any missing SponsorBlock permission.
 
+## Streaming compatibility
+
+The [Google DAI player](https://developers.google.com/ad-manager/dynamic-ad-insertion/sdk/html5/get-started/full-service) can deliver the program and ads through shared infrastructure. Following the approach in [uBlock Origin’s compatibility list](https://github.com/uBlockOrigin/uAssets/blob/master/filters/filters-2024.txt#L110-L116), Zap limits playback rules to Paramount+ and CBS. The 20-rule playback list allows specific HTTPS player scripts, stream creation requests and playlists. It supplies local replacements for optional ad tags and images. Other ad requests and tracking remain subject to normal rules. The early page script handles the player’s boolean ad-block flag on the main sites. Reload after changing site pause.
+
+For the optional desktop setting, only a supported HTTPS top-level tab requests a short DNS permission. The message contains a version and a boolean. The desktop validates opt-in and records an expiry time locally. No page address, title, or video ID is part of the request. The tab renews every 45 seconds and stops on page exit. See [the desktop setup and system-wide tradeoff](../README.md#streaming-compatibility).
+
+Run `python3 -B browser/tests/streaming-rules.py` to check the compiled patterns. After building the browser package and DNS worker, use `node browser/tests/streaming-chromium.cjs` with Playwright on macOS and `python3 -B browser/tests/firefox.py` with a local Firefox installation. The fixtures use disposable profiles and simulated players.
+
 ## YouTube playback
 
 Zap removes recognized ad placements, slots and ad instructions from initial player data and subsequent player responses before playback. The scripts run at document start on the main, mobile, Music and embedded YouTube sites, including privacy-enhanced embeds. They leave the video servers, captions and playback authorization alone. No responses are stored.
@@ -43,7 +51,7 @@ After installing or updating, reload existing YouTube tabs and any pages that em
 
 ## Scope and data
 
-The packaged [shared lists](../shared/README.md) supply 13,332 exact hosts, 51,715 third-party domains from the [EasyList advertising list](https://github.com/easylist/easylist/blob/master/easylist/easylist_adservers.txt) and reviewed ad networks including subdomains, and 340 path filters. Domains are grouped into 27,395 total browser rules including one synthetic health probe. These groups overlap. Selected shared service roots, unsupported syntax and direct page blocks are omitted. See the [attribution](dist/chromium/NOTICE.txt). Embedded sponsorships, shared media streams, unfamiliar source names and first-party ads can remain.
+The packaged [shared lists](../shared/README.md) supply 13,332 exact hosts, 51,715 third-party domains from the [EasyList advertising list](https://github.com/easylist/easylist/blob/master/easylist/easylist_adservers.txt) and reviewed ad networks including subdomains, and 340 path filters. Domains are grouped into 27,395 delivery rules including one synthetic health probe. These groups overlap. Selected shared service roots, unsupported syntax and direct page blocks are omitted. See the [attribution](dist/chromium/NOTICE.txt). Embedded sponsorships, shared media streams, unfamiliar source names and first-party ads can remain.
 
 Shared rule processing stays on this computer. The optional sponsor lookup sends a video hash prefix to SponsorBlock. The page listener keeps a weak reference to the context-click target and checks it only when you choose **Zap ad**. Automatic detection batches changes to ad slots and reads their resource attributes. It never follows a landing link. The extension stores site exceptions, CSS selectors, learned request rules and disabled source exceptions locally. Network filters use hostnames, resource types, schemes and fixed ad path prefixes. They can identify a site where an ad appeared. No arbitrary URLs, parameters, page text, request history, screenshots or click coordinates are saved. Only the desktop contacts GitHub for signed updates. It keeps personal rules local.
 

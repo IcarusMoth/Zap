@@ -13,7 +13,7 @@ for(const engine of ['chrome','browser']) {
   const storage={}, sent=[], events=[], reads=[];
   let response, dynamic=[], disabled=[], fail=false;
   const dnr={
-    getEnabledRulesets:async()=>['delivery'],
+    getEnabledRulesets:async()=>['delivery','playback'],
     getDisabledRuleIds:async()=>disabled.slice(),
     updateStaticRules:async op=>{
       assert.equal(op.rulesetId,'delivery');

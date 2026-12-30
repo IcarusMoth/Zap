@@ -49,6 +49,7 @@ cp "$work/safari/.build/"{NOTICE.txt,blockerList.json} "$rules/Contents/Resource
 mkdir -p "$youtube/Contents/Resources/icons"
 cp browser/src/icons/{16,32,128}.png "$youtube/Contents/Resources/icons/"
 cp browser/src/youtube-{response,player}.js browser/src/sponsor-{player,background,toggle}.js \
+    browser/src/playback.js browser/src/playback-{session,background}.js \
     browser/src/popup.css safari/sponsor.html "$youtube/Contents/Resources/"
 
 build_slice() {

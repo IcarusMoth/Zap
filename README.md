@@ -1,8 +1,8 @@
-# Zap 0.7.0
+# Zap 0.7.1
 
 Zap blocks ad requests in desktop apps and browsers. It includes Live DNS, manual element selection, browser filtering and optional YouTube sponsorship skipping.
 
-[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.0/Zap-0.7.0-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.0/Zap-0.7.0-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
+[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.1/Zap-0.7.1-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.1/Zap-0.7.1-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
 
 Both installers include the desktop app and add-ons for Chrome, Edge and Firefox Developer Edition. The Mac package also includes Zap for Safari. Neither installer has a commercial platform signature. The Mac apps use local signatures. Enable protection and grant browser permissions after installation.
 
@@ -20,6 +20,14 @@ Install 0.7.0 or later once. Earlier versions cannot fetch updates. Use **Update
 - **Privacy** — GitHub receives ordinary HTTPS requests for public release files, including the connecting IP address. Zap sends no browsing history, detected hosts, user rules, account name or installation ID to GitHub. Daily filter refreshes use public upstream lists.
 
 See [update verification and release instructions](tools/updates/README.md).
+
+## Streaming compatibility
+
+On Paramount+ and CBS, the browser extensions distinguish player setup and playlist requests from ad calls to the same services. Separate ad requests stay filtered. A video can still contain ads inserted by the service itself.
+
+If Zap's system filter also blocks the player, leave **Live DNS** on and enable **Streaming compatibility** under **Protection → Exceptions** on Mac or **Automatic protection** on Windows. Approve the system change, then reload the tab. Safari also needs **Zap for YouTube** enabled on the streaming site.
+
+This moves automatic blocks for `imasdk.googleapis.com` and `pubads.g.doubleclick.net` to Live DNS. A supported tab requests temporary DNS access even when paused. Other apps can resolve both hosts during that time and for up to 100 seconds after the last renewal. Existing connections may last longer. With Live DNS off, automatic blocking of those two names is unavailable. Turn off the setting to restore the previous automatic blocks. [Details and tests](browser/README.md#streaming-compatibility).
 
 ## YouTube skips
 
@@ -52,7 +60,7 @@ Desktop builds are locally signed on the Mac and unsigned on Windows. No subscri
 | Live DNS | Checks 49,476 listed suffixes, additional ad networks and ad-delivery labels. Follows CNAME and HTTPS/SVCB aliases in replies. Stores newly classified ad names locally. | Learned names survive restart. Live filtering runs during an enabled session. |
 | Desktop Zap | An explicit right-click can expose a recognized ad hostname. Zap automatically submits an eligible name to the running Mac DNS worker or requests OS approval for an exact persistent host block. Generic destinations and provider names alone do not justify a global block. | Mac hosts-file additions appear in **Review hosts**. Windows has **Learned hosts**. |
 | Chrome, Edge, Firefox | Sources within recognized ad units can create site-specific rules. **Zap ad** immediately saves a suitable selector and qualifying network rules. | Shared locally between connected profiles. Use Undo or the extension's site controls. |
-| Safari | 65,394 static WebKit rules plus shared exact host blocks and exceptions. | While the content blocker is enabled. No interactive Zap. |
+| Safari | 65,410 static WebKit rules plus shared exact host blocks and exceptions. | While the content blocker is enabled. No interactive Zap. |
 | YouTube in Chrome, Edge, Firefox and Safari | Zap filters player ad instructions, suppresses marked ad playback and clicks an available Skip button. | Reload existing tabs. Safari needs the separate **Zap for YouTube** switch and website access. See [playback coverage](browser/README.md#youtube-playback). |
 | Window covers | Visual fallback for fixed promotions. These can hide other content in the same region after navigation. | Saved per app and window geometry, independent of network protection. |
 

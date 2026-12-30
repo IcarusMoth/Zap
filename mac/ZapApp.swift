@@ -422,6 +422,9 @@ final class ZapApp: NSObject, NSApplicationDelegate, ObservableObject, NSMenuDel
                 let filters = self.protection.filters
                 DispatchQueue.global(qos:.userInitiated).async {
                     let r = Result { () throws -> String in
+                        if LocalPolicy.playerHosts.contains(name), try LocalPolicy.local.playbackEnabled() {
+                            return "Streaming compatibility uses Live DNS for this host."
+                        }
                         guard let match=AdMatcher.current(filters), let host=match.candidate(name) else {
                             return "No verified ad source. Cover available."
                         }

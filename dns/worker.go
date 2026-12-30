@@ -333,6 +333,10 @@ func (f *filter) save() (err error) {
 	return nil
 }
 func (f *filter) blocked(s string) bool {
+	return !f.playback(s) && f.blockedWithoutPlayback(s)
+}
+
+func (f *filter) blockedWithoutPlayback(s string) bool {
 	if s == blockedCanary {
 		// Exercise the real immutable lookup path without overriding any
 		// exception on the checkpoint hostname or querying it upstream.
@@ -364,11 +368,20 @@ func (f *filter) blocked(s string) bool {
 	return false
 }
 
+// A lease applies only to answers for its exact question. It never enables
+// another domain that aliases one of the two hosts, or a user-blocked target.
+func (f *filter) blockedTarget(target string, playback bool) bool {
+	if playback {
+		return f.imported(target) && !f.allowed(target)
+	}
+	return f.blockedWithoutPlayback(target)
+}
+
 // HTTPS and SVCB ServiceMode records can carry addresses that a client can
 // use without resolving the target again. Suppress this answer only when all
 // the queried owner's alternatives lead to ads. Never learn the owner of a
 // ServiceMode record: it can still provide a legitimate fallback over A/AAAA.
-func (f *filter) adServices(owner string, answer *dns.Msg) bool {
+func (f *filter) adServices(owner string, answer *dns.Msg, playback bool) bool {
 	if len(answer.Question) != 1 {
 		return false
 	}
@@ -388,7 +401,7 @@ func (f *filter) adServices(owner string, answer *dns.Msg) bool {
 		default:
 			return false
 		}
-		if target == "." || !f.blocked(canonical(target)) {
+		if target == "." || !f.blockedTarget(canonical(target), playback) {
 			return false
 		}
 		matched = true
@@ -400,6 +413,11 @@ func (f *filter) adServices(owner string, answer *dns.Msg) bool {
 func (f *filter) alias(s string, answer *dns.Msg) bool {
 	if answer.Rcode != dns.RcodeSuccess || f.allowed(s) {
 		return false
+	}
+	playback := f.playback(s)
+	if playbackHost(s) && !playback && f.blockedWithoutPlayback(s) {
+		// The permission may have expired during the upstream request.
+		return true
 	}
 	links := map[string]string{}
 	services := false
@@ -428,12 +446,12 @@ func (f *filter) alias(s string, answer *dns.Msg) bool {
 	for i := 0; i < 16; i++ {
 		next, ok := links[cur]
 		if !ok {
-			return services && f.adServices(cur, answer) && !protectedService(s)
+			return services && f.adServices(cur, answer, playback) && !protectedService(s)
 		}
 		if next == cur || f.allowed(next) {
 			return false
 		}
-		if f.blocked(next) {
+		if f.blockedTarget(next, playback) {
 			if protectedService(s) {
 				return false
 			}
@@ -467,7 +485,7 @@ func synthetic(q *dns.Msg, health bool) *dns.Msg {
 	r := reply(q, dns.RcodeSuccess)
 	x := q.Question[0]
 	hdr := dns.RR_Header{Name: x.Name, Rrtype: x.Qtype, Class: dns.ClassINET, Ttl: 30}
-	if health {
+	if health || playbackHost(canonical(x.Name)) {
 		hdr.Ttl = 0
 	}
 	switch x.Qtype {
@@ -543,6 +561,13 @@ func (p *proxy) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		if p.filter.alias(name, r) {
 			w.WriteMsg(synthetic(q, false))
 			return
+		}
+		if playbackHost(name) {
+			// Neither successful lookups nor sinkhole answers should be
+			// cached by a resolver across a change in permission.
+			for _, rr := range r.Answer {
+				rr.Header().Ttl = 0
+			}
 		}
 		r.Id = q.Id
 		if !tcp {

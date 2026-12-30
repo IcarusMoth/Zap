@@ -29,7 +29,7 @@ const html='<!doctype html><html><head><script>var ytInitialPlayerResponse = '+J
     const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker',{timeout:12000});
     await worker.evaluate(async()=>{
       for(let n=0;n<50;n++) {
-        if ((await chrome.scripting.getRegisteredContentScripts()).length===2) return;
+        if ((await chrome.scripting.getRegisteredContentScripts()).length===3) return;
         await new Promise(r=>setTimeout(r,80));
       }
       throw Error('Player scripts did not register');

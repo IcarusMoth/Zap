@@ -236,7 +236,8 @@ globalThis.ZapSharing = (() => {
     // In unpacked Chromium builds a stored enabled flag can survive a stale
     // ruleset. Exercise the compiled matcher on a synthetic subresource.
     async function deliveryHealthy() {
-      if (!(await dnr.getEnabledRulesets()).includes('delivery')) return false;
+      const enabled = await dnr.getEnabledRulesets();
+      if (!enabled.includes('delivery') || !enabled.includes('playback')) return false;
       if (globalThis.browser || !dnr.testMatchOutcome) return true;
       const probe = await dnr.testMatchOutcome({url:'https://blocked.zap.invalid/slot',
         type:'image',initiator:'https://fixture.zap.invalid'});
@@ -250,7 +251,7 @@ globalThis.ZapSharing = (() => {
           const previous=(await store.get(retryKey))[retryKey];
           if (previous && previous.version===version && Date.now()-previous.time<300000) throw Error('Repair deferred');
           await store.set({[retryKey]:{time:Date.now(),version}});
-          await dnr.updateEnabledRulesets({enableRulesetIds:['delivery']});
+          await dnr.updateEnabledRulesets({enableRulesetIds:['delivery','playback']});
           if (!await deliveryHealthy()) {
             // One bounded reload for a stale unpacked extension, with a
             // persisted cooldown so a broken installation cannot spin.

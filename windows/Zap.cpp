@@ -71,10 +71,11 @@ void editException(Exceptions list,const std::string &name,bool adding,const std
     if(!hostMarkers(current,markers)) {notice(L"Check the exception comments in the Windows hosts file.");return;}
     auto host=wide(name);
     const bool mapped=hasEntry(current,name);
+    const bool playback=sharing::playbackEnabled();
     bool system=adding?(mapped || inPack(resourceText(6),name)):markers.count(name)!=0;
     if(system) {
         auto preview=current;
-        if(!changeHostException(preview,name,adding,resourceText(3),resourceText(5),resourceText(6),resourceText(7))) {
+        if(!changeHostException(preview,name,adding,resourceText(3),resourceText(5),resourceText(6),resourceText(7),playback)) {
             notice(L"Zap could not verify this mapping. Check for external records or a modified hosts section.");
             return;
         }
@@ -103,7 +104,7 @@ void editException(Exceptions list,const std::string &name,bool adding,const std
             return;
     }
     if(system) {
-        auto status=applyHosts((adding?L"--allow-host ":L"--unallow-host ")+host,true);
+        auto status=applyHosts((adding?L"--allow-host ":playback?L"--unallow-playback-host ":L"--unallow-host ")+host,true);
         if(status!=0) {
             if(status!=3) notice(L"Windows could not verify the hosts change. Check the active rules.");
             return;
@@ -226,6 +227,7 @@ wstring learnSelection(const wstring &host) {
         if(!readWindowsRules(current)) return L"Windows hosts file unavailable.";
         if(!sharing::reconcile(current,list)) return L"Could not verify exceptions. No host rule saved.";
         if(list.count(name)) return L"Allowed by an exact host exception.";
+        if(playerHost(name) && sharing::playbackEnabled()) return L"Streaming compatibility uses Live DNS for this host.";
         if(hasEntry(current,name)) return verifySelection(host,name,false);
         if(activeState(current,learnedTags)==Automatic::damaged ||
            activeState(current)==Automatic::damaged) return L"Existing host rules need review.";
@@ -352,13 +354,49 @@ void reviewSources() {
     choose(L"Sources and licenses",L"Automatic protection",{},nullptr,&lines);
 }
 
+void changePlayback(const std::string &current,const ProtectionPlan &previous,bool enable) {
+    const auto level=previous.currentLevel();
+    if(previous.installed.state==Automatic::on && level==Protection::disabled) {
+        notice(L"Review the active list before changing streaming compatibility. It does not match a bundled profile.");
+        return;
+    }
+    auto next=bundledProtection(current,enable);
+    wstring request;
+    if(level!=Protection::disabled && next.changes(level)) {
+        Exceptions exceptions;
+        if(!sharing::load(exceptions)) {notice(L"Check Exceptions before changing this setting.");return;}
+        for(const auto &name:next.batch(level).domains) {
+            if(playerHost(name) && exceptions.count(name)) {
+                notice(L"Let the temporary player exception expire before restoring this block.");
+                return;
+            }
+        }
+        request=wstring(protectionArgument(level))+(enable?L" P-":L" ")+wide(next.token(level));
+    }
+    wstring text=enable?
+        L"Use Live DNS for imasdk.googleapis.com and pubads.g.doubleclick.net. Other apps can reach both hosts during playback access or whenever Live DNS is off.":
+        L"Stop temporary playback access. Restore the player hosts in the active automatic list.";
+    if(!request.empty()) text+=L"\n\nThe hosts file change affects all users and requires administrator approval.";
+    if(choose(L"Streaming compatibility",text,{{101,enable?L"Enable":L"Turn off",true}})!=101) return;
+    if(!sharing::setPlayback(enable)) {notice(L"Could not save streaming compatibility.");return;}
+    if(!request.empty()) {
+        auto status=applyHosts(request,true);
+        if(status!=0) {
+            if(!sharing::setPlayback(!enable) || status!=3) notice(L"Check streaming compatibility and automatic protection. The change could not be verified.");
+            return;
+        }
+    }
+    notice(L"Streaming compatibility updated. Reload affected tabs.");
+}
+
 void manageAutomatic() {
     std::string current;
     {
         File file;
         if(!readHosts(file,current)) {notice(L"The Windows hosts file could not be checked.");return;}
     }
-    auto plans=bundledProtection(current);
+    const bool playback=sharing::playbackEnabled();
+    auto plans=bundledProtection(current,playback);
     auto &installed=plans.installed;
     if(installed.state==Automatic::damaged) {
         notice(L"The host rules could not be verified. Check the hosts file for an incomplete or modified Zap section. No changes made.");
@@ -389,6 +427,7 @@ void manageAutomatic() {
         }
         if(target.ready()) buttons.push_back({101,L"Review hosts"});
         buttons.push_back({102,L"Choose list…"});
+        buttons.push_back({106,L"Streaming compatibility",false,playback?L"On":L"Off"});
         if(enabled) {
             if(!active) buttons.push_back({103,L"Review active hosts"});
             buttons.push_back({104,L"Disable protection…"});
@@ -412,6 +451,7 @@ void manageAutomatic() {
         }
         else if(selected==103) reviewDomains(installed);
         else if(selected==105) reviewSources();
+        else if(selected==106) {changePlayback(current,plans,!playback);return;}
         else {
             if(selected==104) choice=Protection::disabled;
             if((selected==100 || selected==104) && plans.changes(choice)) {
@@ -423,7 +463,7 @@ void manageAutomatic() {
                         return;
                     }
                 }
-                applyHosts(wstring(protectionArgument(choice))+L" "+wide(plans.token(choice)));
+                applyHosts(wstring(protectionArgument(choice))+(playback?L" P-":L" ")+wide(plans.token(choice)));
             }
             return;
         }
