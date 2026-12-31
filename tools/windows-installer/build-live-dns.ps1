@@ -103,8 +103,13 @@ try {
     $zip = [IO.Compression.ZipFile]::Open("$build\$name", 'Create')
     try {
         foreach ($file in 'Zap.exe','ZapDNS.exe','ZapDNSManager.exe','README.md','DNS-README.md','NOTICE.txt') {
-            $entry = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, "$bin\$file", $file)
+            $entry = $zip.CreateEntry($file)
             $entry.LastWriteTime = [DateTimeOffset]::new(2000,1,1,0,0,0,[TimeSpan]::Zero)
+            $source = [IO.File]::OpenRead("$bin\$file")
+            try {
+                $output = $entry.Open()
+                try { $source.CopyTo($output) } finally { $output.Dispose() }
+            } finally { $source.Dispose() }
         }
     } finally { $zip.Dispose() }
     Copy-Item -LiteralPath "$build\$name" -Destination "$dist\$name" -Force
