@@ -4,7 +4,7 @@ The desktop apps run their bundled ZapDNS worker in a separate update mode. The 
 
 ## Trust and recovery
 
-The only release source is [IcarusMoth/Zap](https://github.com/IcarusMoth/Zap). The [daily workflow](../../.github/workflows/filters.yml) checks all four public inputs in a temporary directory. It publishes a data-only pre-release tagged `zap-filters`. Application packages use stable tags such as `v0.7.3`. The latest stable release must include both installers and `Zap-app.json`.
+The only release source is [IcarusMoth/Zap](https://github.com/IcarusMoth/Zap). The [daily workflow](../../.github/workflows/filters.yml) checks all four public inputs in a temporary directory. It publishes a data-only pre-release tagged `zap-filters`. Application packages use stable tags such as `v0.7.4`. The latest stable release must include both installers and `Zap-app.json`.
 
 Zap verifies Ed25519 signatures with separate pinned public keys for each channel, then checks asset names, sizes and SHA-256 digests. GitHub Actions receives only the filter key. The application key stays offline from GitHub. These signatures are specific to the updater. They do not confer Apple notarization or Windows publisher trust. Install the first copy from a trusted source.
 
@@ -20,7 +20,7 @@ Windows uses a single per-user **Zap Desktop** startup value. Setup replaces the
 
 ## Mac release identity
 
-Zap 0.7.3 introduces a dedicated desktop code-signing certificate. The certificate and identifier form the app’s [designated requirement](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/). macOS controls Accessibility. This self-signed certificate supplies continuity across updates without adding a trust anchor. It does not confer notarization or bypass Gatekeeper.
+Zap 0.7.3 introduced a dedicated desktop code-signing certificate. The certificate and identifier form the app’s [designated requirement](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/). macOS controls Accessibility. This self-signed certificate supplies continuity across updates without adding a trust anchor. It does not confer notarization or bypass Gatekeeper.
 
 The new Live DNS helper pins the exact Zap certificate, the desktop identifier, a protocol version and the enrolling user. The client checks the helper identity as well. The privileged setup checks the staged file digest before installing it. No private key or network access is needed by the helper. Development builds without the release certificate use individual code hashes. A necessary helper replacement requires changing the protocol prefix in `mac/RouteProtocol.swift` and one administrator approval. Changing the certificate requires an explicit migration and can require a fresh Accessibility grant.
 
@@ -37,7 +37,7 @@ Set `ZAP_FILTER_SEED` as an Actions secret with the contents of `filters.seed`. 
 For an app release, align the worker, desktop, extension and installer versions. Run the [build and test steps](../../README.md#development) and verify both installers. Copy only those two installers to an empty release directory. With `KEYS` pointing at the private signing folder and `RELEASE` at that directory, sign and publish the exact tested files.
 
 ```sh
-version=0.7.3
+version=0.7.4
 go run tools/updates/main.go -mode app -version "$version" -keys "$KEYS" -assets "$RELEASE"
 gh release create "v$version" --repo IcarusMoth/Zap --target main --latest --title "Zap $version" \
   "$RELEASE/Zap-app.json" "$RELEASE/Zap-$version-macOS-Universal.pkg" \

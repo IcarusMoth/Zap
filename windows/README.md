@@ -1,4 +1,4 @@
-# Zap 0.7.3 for Windows
+# Zap 0.7.4 for Windows
 
 Run **Zap.exe** from the extracted Windows ZIP as a regular user on Windows 10 or 11 x64. It is a portable, unsigned development build. The lightning icon appears in the notification area, sometimes under the hidden icons arrow. Zap does not install a driver, add a certificate, change startup settings or block any hosts on first launch.
 
@@ -22,7 +22,7 @@ When either switch is on, the extension checks community timestamps with [Sponso
 
 ## Startup and live DNS
 
-1. Keep **Zap.exe**, **ZapDNSManager.exe** and **ZapDNS.exe** together in a stable folder on a fixed local drive. Use one physical adapter on a personal network with IPv4 DNS. The development build also supports IPv6 resolvers on that adapter. Avoid managed networks, VPNs and custom DNS configurations.
+1. Keep **Zap.exe**, **ZapDNSManager.exe** and **ZapDNS.exe** together in a stable folder on a fixed local drive. Use one physical adapter on a personal network with IPv4 DNS. Live DNS also supports IPv6 resolvers on that adapter. Avoid managed networks, VPNs and custom DNS configurations.
 2. Right-click the lightning icon and choose **Startup… → Enable both…**. Approve the Windows prompt once to authorize the DNS settings task. Cancelling this first approval leaves sign-in disabled. Separate controls allow either feature alone.
 3. Open **Startup…** again to check status. **Launch at sign-in** starts Zap for your Windows account. **Live DNS with Zap** starts the resolver when you open Zap manually or at sign-in. **Running** confirms the DNS session. **Connecting** can mean the network is unavailable or incompatible. Windows may delay sign-in apps. Check Windows Startup Apps if Zap does not start.
 4. **Quit Zap** ends this DNS session and requests restoration of the previous settings. **Disable live DNS with Zap** also stops automatic DNS on future launches. **Disable launch at sign-in** removes only the matching Zap startup entry. Turn off both before moving the folder. Run `.\ZapDNSManager.exe remove` in the extracted folder and approve Windows elevation to remove the dormant DNS settings task before uninstalling.
@@ -91,12 +91,6 @@ The only UI Automation lookup happens after the selection. It runs on a worker w
 
 These rules persist after exit, across users and across all applications using system name resolution. **Blocked hosts → Unblock** removes a matching manual entry. **External** indicates a rule managed outside Zap. **Automatic** indicates a host in the automatic section. Undo unwanted blocks before deleting Zap. No live traffic tracing or HTTPS inspection is built into this version.
 
-## Windows dual-stack development build
-
-From an x64 Visual Studio Developer PowerShell with Go 1.27.4 installed, run `pwsh -NoProfile -File .\tools\windows-installer\build-live-dns.ps1` in the repository root. The script builds all three executables together, checks their embedded hashes and runs the tests. The resulting `dist/Zap-Windows-x64-Live-DNS.zip` is an unsigned development build. The published 0.7.3 installer predates dual-stack support.
-
-Quit Zap and verify DNS restoration before replacing the three executables together. Keep a backup of the matching originals. Leave the installed Add-ons folder in place. Open Zap, choose **Startup → Reauthorize live DNS** and approve the new helper once. Reopen Startup to check for **Running**. Replacing the files alone does not authorize the new task.
-
 ## Offline Windows smoke test
 
 - Cancel the first YouTube skip prompt and check that both switches remain off. Enable each separately and together from the tray and the home window. Verify that changing one preserves the other, then restart Zap and confirm the settings. Check the keyboard and screen reader states. Turn both switches off.
@@ -120,6 +114,14 @@ On a disposable Windows profile, test from an installed older version with a sig
 Run one update with Live DNS active. Verify that setup waits for restoration before switching folders, Zap relaunches once, unchanged user data survives and a changed helper requires approval. Repeat with the target folder locked and check that the old app returns. Verify automatic installation of that version does not loop. These checks require Windows.
 
 ## Build
+
+### Windows dual-stack development build
+
+From an x64 Visual Studio Developer PowerShell with Go 1.27.4 installed, run `pwsh -NoProfile -File .\tools\windows-installer\build-live-dns.ps1` in the repository root. The script builds all three executables together, checks their embedded hashes and runs the tests. The resulting `dist/Zap-Windows-x64-Live-DNS.zip` is an unsigned development build.
+
+Quit Zap and verify DNS restoration before replacing the three executables together. Keep a backup of the matching originals. Leave the installed Add-ons folder in place. Open Zap, choose **Startup → Reauthorize live DNS** and approve the new helper once. Reopen Startup to check for **Running**. Replacing the files alone does not authorize the new task.
+
+### Tray application
 
 On Windows, run `build.cmd` in a Visual Studio x64 Native Tools prompt with current C++ Desktop tools and the Windows SDK. This also runs the portable policy tests. Both build methods require the repository's `shared/automatic.txt`, `shared/expanded.txt`, `shared/maximum.txt`, `shared/suffixes.txt` and `shared/NOTICE.txt` at compile time.
 

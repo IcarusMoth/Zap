@@ -4,14 +4,14 @@ import plistlib
 import sys
 
 root = Path(sys.argv[1]) / 'Contents'
-version = '0.7.3'
+version = '0.7.4'
 base = 'personal.zap.safari'
 
 def bundle(name, executable, suffix='', point='', handler='', description=''):
     directory = root / 'PlugIns' / (executable + '.appex') / 'Contents' if suffix else root
     for subdir in ('MacOS', 'Resources'):
         (directory / subdir).mkdir(parents=True, exist_ok=True)
-    plist = dict(CFBundleInfoDictionaryVersion='6.0', CFBundleVersion='73',
+    plist = dict(CFBundleInfoDictionaryVersion='6.0', CFBundleVersion='74',
                  CFBundleShortVersionString=version, CFBundleName=name,
                  CFBundleDisplayName=name, CFBundleDevelopmentRegion='en',
                  CFBundleSupportedPlatforms=['MacOSX'], LSMinimumSystemVersion='14.8.9',
@@ -29,7 +29,7 @@ def bundle(name, executable, suffix='', point='', handler='', description=''):
 bundle('Zap for Safari', 'ZapSafari')
 bundle('Zap for Safari', 'ZapRules', '.rules', 'content-blocker', 'ZapBlockerHandler',
        'Block known ad requests and hide common ad slots in Safari.')
-description = 'Filter YouTube ads, optionally skip sponsored segments, and support playback on Paramount+ and CBS.'
+description = 'Filter YouTube ads, optionally skip sponsored segments, and support playback on compatible streaming sites.'
 resources = bundle('Zap for YouTube', 'ZapYouTube', '.youtube', 'web-extension',
                    'ZapYouTubeHandler', description)
 matches = ['https://' + host + '/*' for host in (
