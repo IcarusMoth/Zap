@@ -5,7 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.security.*;
-import java.security.spec.X509EncodedKeySpec;
 import java.util.*;
 import java.util.regex.*;
 import java.util.zip.*;
@@ -36,14 +35,7 @@ final class FilterFeed {
         require(outer.matches());
         Base64.Decoder b64 = Base64.getDecoder();
         byte[] payload = b64.decode(outer.group(1));
-        KeyFactory factory;
-        try { factory = KeyFactory.getInstance("Ed25519"); }
-        catch (NoSuchAlgorithmException e) { factory = KeyFactory.getInstance("EdDSA"); }
-        PublicKey key = factory.generatePublic(new X509EncodedKeySpec(b64.decode(KEY)));
-        Signature check = Signature.getInstance("Ed25519");
-        check.initVerify(key);
-        check.update(payload);
-        require(check.verify(b64.decode(outer.group(2))));
+        require(Publisher.signed(KEY,payload,b64.decode(outer.group(2))));
         Matcher doc = PAYLOAD.matcher(new String(payload, StandardCharsets.US_ASCII));
         require(doc.matches() && doc.group(1).equals(doc.group(2)));
         version = Long.parseLong(doc.group(1));

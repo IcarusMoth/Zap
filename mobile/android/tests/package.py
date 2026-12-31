@@ -105,6 +105,12 @@ def verify(apk, badging, signers):
         require(package.testzip() is None, "APK entry integrity check failed")
         for asset in assets:
             data = (ROOT / "shared" / Path(asset).name).read_bytes()
+            if asset.endswith("/NOTICE.txt"):
+                license = package.read(asset)[len(data):]
+                require(hashlib.sha256(license).hexdigest() ==
+                        "89e61e44dcdd5bf128446fcdb8b2adf41d597d5c5a3de25e91c0b682af710ed8",
+                        "Unexpected signature verification library notice")
+                data += license
             require(package.read(asset) == data, "Packaged filter or attribution mismatch")
         manifest = package.read("AndroidManifest.xml")
         for text in (".ZapVpn", "android.permission.BIND_VPN_SERVICE",

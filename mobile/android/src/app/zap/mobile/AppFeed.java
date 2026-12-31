@@ -5,7 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.security.*;
-import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 import java.util.regex.*;
 
@@ -37,13 +36,7 @@ final class AppFeed {
         require(outer.matches());
         Base64.Decoder b64 = Base64.getDecoder();
         byte[] payload = b64.decode(outer.group(1));
-        KeyFactory factory;
-        try { factory = KeyFactory.getInstance("Ed25519"); }
-        catch (NoSuchAlgorithmException e) { factory = KeyFactory.getInstance("EdDSA"); }
-        Signature signature = Signature.getInstance("Ed25519");
-        signature.initVerify(factory.generatePublic(new X509EncodedKeySpec(b64.decode(KEY))));
-        signature.update(payload);
-        require(signature.verify(b64.decode(outer.group(2))));
+        require(Publisher.signed(KEY,payload,b64.decode(outer.group(2))));
         Matcher doc = PAYLOAD.matcher(new String(payload, StandardCharsets.US_ASCII));
         require(doc.matches());
         version = doc.group(1);

@@ -90,6 +90,7 @@ jobs:
           for attempt in {1..45}; do
             adb shell dumpsys package "$package" > "$RUNNER_TEMP/package.txt"
             if grep -q "versionCode=$expected " "$RUNNER_TEMP/package.txt"; then break; fi
+            if adb logcat -d -s ZapTest:E | grep -q 'Check failed'; then break; fi
             sleep 2
           done
           adb logcat -d -s ZapTest:I AndroidRuntime:E > "$RUNNER_TEMP/check.log"

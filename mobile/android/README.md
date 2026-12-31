@@ -25,7 +25,7 @@ Zap checks when opened and when protection starts, then uses Android’s network
 
 ## Build and test
 
-Use JDK 17 or 21, Android SDK platform 36 and build tools 36.0.0, Go, Python 3, Bash and zip. Set `ANDROID_HOME` to your SDK. From the repository root run
+Use JDK 17 or 21, Android SDK platform 36 and build tools 36.0.0, Go, Python 3, Bash, curl and zip. Set `ANDROID_HOME` to your SDK. The first build or feed test caches [Bouncy Castle 1.87](https://central.sonatype.com/artifact/org.bouncycastle/bcprov-jdk15to18/1.87) from Maven Central. Each build checks its pinned SHA-256. Android and JVM tests use its Ed25519 verifier for both feeds. The APK includes its license under **Privacy and filter sources**. From the repository root run
 
 ```sh
 bash mobile/android/tests/test-core.sh

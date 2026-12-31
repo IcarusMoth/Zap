@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
+bc=$(bash mobile/android/tools/dependency.sh)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fixture="${1:-$work}"
@@ -10,5 +11,5 @@ if [[ -z "${1:-}" ]]; then
           "https://github.com/IcarusMoth/Zap/releases/download/zap-filters/$name" -o "$work/$name"
     done
 fi
-javac --release 8 -Xlint:all,-options -Werror -d "$work" mobile/android/src/app/zap/mobile/{DomainRules,FilterFeed,ReleaseDownload}.java mobile/android/tests/FeedTest.java
-java -Xmx48m -cp "$work" app.zap.mobile.FeedTest "$fixture" "$work/installed" "${2:-}"
+javac --release 8 -Xlint:all,-options -Werror -cp "$bc" -d "$work" mobile/android/src/app/zap/mobile/{DomainRules,FilterFeed,ReleaseDownload,Publisher}.java mobile/android/tests/FeedTest.java
+java -Xmx48m -cp "$work:$bc" app.zap.mobile.FeedTest "$fixture" "$work/installed" "${2:-}"

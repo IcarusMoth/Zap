@@ -2,6 +2,7 @@
 # Android SDK command-line build. No Gradle, app store, or online build service.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+bc=$(bash mobile/android/tools/dependency.sh)
 root="$PWD"
 sourceDir="$root/mobile/android"
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$root/.build/mobile/sdk}}"
@@ -44,13 +45,14 @@ fi
 
 mkdir -p "$work"/{assets,classes,gen,dex}
 cp shared/{maximum,suffixes,NOTICE}.txt "$work/assets/"
+java -cp "$bc" org.bouncycastle.LICENSE >> "$work/assets/NOTICE.txt"
 "$bt/aapt2" compile --dir "$sourceDir/res" -o "$work/res.zip"
 "$bt/aapt2" link -o "$work/base.apk" -I "$jar" --manifest "$sourceDir/AndroidManifest.xml" \
     --java "$work/gen" -A "$work/assets" "$work/res.zip"
-javac -encoding UTF-8 -g:none -source 8 -target 8 -Xlint:-options \
+javac -cp "$bc" -encoding UTF-8 -g:none -source 8 -target 8 -Xlint:-options \
     -bootclasspath "$jar:$bt/core-lambda-stubs.jar" -d "$work/classes" \
     "$sourceDir"/src/app/zap/mobile/*.java "$work/gen/app/zap/mobile/R.java"
-"$bt/d8" --release --lib "$jar" --min-api 33 --output "$work/dex" "$work/classes/app/zap/mobile/"*.class
+bash mobile/android/tools/dex.sh "$bt" "$jar" "$work" "$bc"
 (cd "$work/dex" && zip -Xq "$work/base.apk" classes.dex)
 "$bt/zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
 "$bt/apksigner" sign --ks "$key" --ks-pass "$password" --ks-key-alias zap \

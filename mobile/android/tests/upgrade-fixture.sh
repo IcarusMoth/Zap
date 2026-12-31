@@ -2,6 +2,7 @@
 # Build a disposable older version of the app, with signed test data in place of the network.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
+bc=$(bash mobile/android/tools/dependency.sh)
 umask 077
 : "${1:?Supply a directory with the signed filters}"
 src=mobile/android
@@ -18,8 +19,8 @@ mkdir "$work"/{classes,gen,dex,assets,src}
 cp "$src"/src/app/zap/mobile/*.java "$work/src/"
 cp "$src/tests/ReleaseDownload.java" "$work/src/"
 cp shared/{maximum,suffixes,NOTICE}.txt "$1"/Zap-filters.{json,zip} "$work/assets/"
-javac --release 17 -d "$work" "$work/src/AppFeed.java" "$src/src/app/zap/mobile/ReleaseDownload.java" "$src/tests/AppFeedTest.java"
-java -cp "$work" app.zap.mobile.AppFeedTest "$work" --prepare
+javac --release 17 -cp "$bc" -d "$work" "$work/src/Publisher.java" "$work/src/AppFeed.java" "$src/src/app/zap/mobile/ReleaseDownload.java" "$src/tests/AppFeedTest.java"
+java -cp "$work:$bc" app.zap.mobile.AppFeedTest "$work" --prepare
 mv "$work/AppFeed.java" "$work/src/AppFeed.java"
 version=$(python3 -B "$src/tests/package.py" --version)
 code=$(python3 -c 'import xml.etree.ElementTree as t;print(t.parse("mobile/android/AndroidManifest.xml").getroot().get("{http://schemas.android.com/apk/res/android}versionCode"))')
@@ -47,9 +48,9 @@ PY
 "$bt/aapt2" compile --dir "$src/res" -o "$work/res.zip"
 "$bt/aapt2" link -o "$work/base.apk" -I "$jar" --manifest "$work/AndroidManifest.xml" \
     --java "$work/gen" -A "$work/assets" "$work/res.zip"
-javac -encoding UTF-8 -g:none -source 8 -target 8 -Xlint:-options -bootclasspath "$jar:$bt/core-lambda-stubs.jar" \
+javac -cp "$bc" -encoding UTF-8 -g:none -source 8 -target 8 -Xlint:-options -bootclasspath "$jar:$bt/core-lambda-stubs.jar" \
     -d "$work/classes" "$work/src/"*.java "$work/gen/app/zap/mobile/R.java"
-"$bt/d8" --release --lib "$jar" --min-api 33 --output "$work/dex" "$work/classes/app/zap/mobile/"*.class
+bash mobile/android/tools/dex.sh "$bt" "$jar" "$work" "$bc"
 (cd "$work/dex" && zip -Xq "$work/base.apk" classes.dex)
 "$bt/zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
 "$bt/apksigner" sign --ks .build/mobile/preview.jks --ks-pass pass:android --ks-key-alias zap \
