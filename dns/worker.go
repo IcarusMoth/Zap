@@ -469,11 +469,12 @@ func (f *filter) alias(s string, answer *dns.Msg) bool {
 }
 
 type proxy struct {
-	filter   *filter
-	upstream []string
-	slots    chan struct{}
-	health   string
-	failures atomic.Uint32
+	filter    *filter
+	upstream  []string
+	upstream6 []string
+	slots     chan struct{}
+	health    string
+	failures  atomic.Uint32
 }
 
 func reply(q *dns.Msg, code int) *dns.Msg {
@@ -530,7 +531,16 @@ func (p *proxy) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		w.WriteMsg(reply(q, dns.RcodeServerFailure))
 		return
 	}
-	tcp := w.RemoteAddr().Network() == "tcp"
+	peer := w.RemoteAddr()
+	tcp := peer.Network() == "tcp"
+	upstream := p.upstream
+	if len(p.upstream6) != 0 {
+		// Prefer the resolvers of the incoming transport, independent of
+		// question type. An AAAA lookup can arrive over IPv4 and vice versa.
+		if ap, ok := peer.(interface{ AddrPort() netip.AddrPort }); ok && ap.AddrPort().Addr().Unmap().Is6() {
+			upstream = p.upstream6
+		}
+	}
 	timeout, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	// The common one-question request needs only a fresh header ID. Packing
@@ -542,7 +552,7 @@ func (p *proxy) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 			opt.SetUDPSize(4096)
 		}
 	}
-	for _, up := range p.upstream {
+	for _, up := range upstream {
 		req.Id = dns.Id()
 		client := dns.Client{Net: "udp", Timeout: 1400 * time.Millisecond, UDPSize: 4096}
 		if tcp {
@@ -585,37 +595,148 @@ func (p *proxy) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 	}
 	w.WriteMsg(reply(q, dns.RcodeServerFailure))
 }
-func servers(port int, p *proxy) (*dns.Server, *dns.Server, error) {
-	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+func loopbackPair(port int, p *proxy, ipv6 bool) (*dns.Server, *dns.Server, error) {
+	family, ip := "4", net.IPv4(127, 0, 0, 1)
+	if ipv6 {
+		family, ip = "6", net.IPv6loopback
+	}
+	udp, err := net.ListenUDP("udp"+family, &net.UDPAddr{IP: ip, Port: port})
 	if err != nil {
 		return nil, nil, err
 	}
-	tcp, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: udp.LocalAddr().(*net.UDPAddr).Port})
+	tcp, err := net.ListenTCP("tcp"+family, &net.TCPAddr{IP: ip, Port: udp.LocalAddr().(*net.UDPAddr).Port})
 	if err != nil {
 		udp.Close()
 		return nil, nil, err
 	}
 	return &dns.Server{PacketConn: udp, Handler: p, UDPSize: 4096}, &dns.Server{Listener: tcp, Handler: p, ReadTimeout: 3 * time.Second, WriteTimeout: 6 * time.Second}, nil
 }
-func endpoints(raw string) ([]string, error) {
-	var out []string
+
+// Bind all requested sockets before starting any of the servers. Never
+// fall back to a wildcard listener or silently omit one address family.
+type listeners struct {
+	port    int
+	servers []*dns.Server
+	done    chan error
+}
+
+func startListeners(port int, p *proxy, dual bool) (*listeners, error) {
+	u, t, err := loopbackPair(port, p, false)
+	if err != nil {
+		return nil, err
+	}
+	l := &listeners{port: u.PacketConn.LocalAddr().(*net.UDPAddr).Port, servers: []*dns.Server{u, t}}
+	if dual {
+		u6, t6, err := loopbackPair(l.port, p, true)
+		if err != nil {
+			u.PacketConn.Close()
+			t.Listener.Close()
+			return nil, err
+		}
+		l.servers = append(l.servers, u6, t6)
+	}
+	l.done = make(chan error, len(l.servers))
+	ready := make(chan struct{}, len(l.servers))
+	for _, server := range l.servers {
+		server.NotifyStartedFunc = func() { ready <- struct{}{} }
+		go func() { l.done <- server.ActivateAndServe() }()
+		select {
+		case <-ready:
+		case err := <-l.done:
+			l.stop()
+			if err == nil {
+				err = errors.New("DNS listener exited during startup")
+			}
+			return nil, err
+		}
+	}
+	return l, nil
+}
+
+func (l *listeners) stop() {
+	var wg sync.WaitGroup
+	for _, server := range l.servers {
+		wg.Go(func() {
+			if server.Shutdown() != nil {
+				// A server can have bound its socket but failed to activate.
+				if server.PacketConn != nil {
+					server.PacketConn.Close()
+				} else {
+					server.Listener.Close()
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func eligibleUpstream(ip netip.Addr, dual bool) bool {
+	if !dual {
+		return ip.Zone() == "" && ip.Unmap().IsGlobalUnicast() && !ip.Unmap().IsLoopback()
+	}
+	if ip.Is4() {
+		return ip.IsGlobalUnicast() && ip.As4()[0] != 0 && ip.As4()[0] < 224
+	}
+	if !ip.Is6() || ip.Is4In6() {
+		return false
+	}
+	if ip.IsLinkLocalUnicast() {
+		// The Windows manager checks that the zone is the adapter index.
+		// Only a canonical numeric scope may reach the socket API.
+		zone, err := strconv.ParseUint(ip.Zone(), 10, 32)
+		return err == nil && zone != 0 && strconv.FormatUint(zone, 10) == ip.Zone()
+	}
+	first := ip.As16()[0]
+	return ip.Zone() == "" && (first&0xe0 == 0x20 || first&0xfe == 0xfc)
+}
+
+func endpoints(raw string, dual bool) ([]string, []string, error) {
+	var ordered, v4, v6 []string
 	for _, s := range strings.Split(raw, ",") {
 		ip, err := netip.ParseAddr(s)
-		if err != nil || !ip.Unmap().IsGlobalUnicast() || ip.Unmap().IsLoopback() || ip.Zone() != "" || len(out) >= 8 {
-			return nil, errors.New("unsupported upstream")
+		if err != nil || !eligibleUpstream(ip, dual) || (dual && ip.Is6() && strings.Contains(s, ".")) {
+			return nil, nil, errors.New("unsupported upstream")
 		}
-		out = append(out, net.JoinHostPort(ip.String(), "53"))
+		addr := net.JoinHostPort(ip.String(), "53")
+		ordered = append(ordered, addr)
+		if ip.Is4() {
+			v4 = append(v4, addr)
+		} else {
+			v6 = append(v6, addr)
+		}
+		if len(v4) > 8 || len(v6) > 8 || (!dual && len(ordered) > 8) {
+			return nil, nil, errors.New("too many upstreams")
+		}
 	}
-	return out, nil
+	if !dual {
+		return ordered, nil, nil
+	}
+	// Alternate families so a timeout on the preferred resolver still
+	// leaves time for the other family within the four-second deadline.
+	interleave := func(first, second []string) []string {
+		out := make([]string, 0, len(ordered))
+		for i := range max(len(first), len(second)) {
+			if i < len(first) {
+				out = append(out, first[i])
+			}
+			if i < len(second) {
+				out = append(out, second[i])
+			}
+		}
+		return out
+	}
+	return interleave(v4, v6), interleave(v6, v4), nil
 }
-func run() error {
+
+func run() (err error) {
 	port := flag.Int("port", 53, "local UDP and TCP port")
+	dual := flag.Bool("dual-stack", false, "also serve UDP and TCP on IPv6 loopback")
 	raw := flag.String("upstream", "", "existing unicast DNS servers")
 	path := flag.String("state", "", "path for learned ad rules")
 	health := flag.String("health", "health.zap.invalid", "local health check name")
 	input := flag.Bool("control", false, "stop on EOF and accept explicit Zap hosts via stdin")
 	flag.Parse()
-	upstream, err := endpoints(*raw)
+	upstream, upstream6, err := endpoints(*raw, *dual)
 	if err != nil {
 		return err
 	}
@@ -626,16 +747,20 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	p := &proxy{filter: f, upstream: upstream, slots: make(chan struct{}, 192), health: *health}
-	udp, tcp, err := servers(*port, p)
+	p := &proxy{filter: f, upstream: upstream, upstream6: upstream6, slots: make(chan struct{}, 192), health: *health}
+	active, err := startListeners(*port, p, *dual)
 	if err != nil {
 		return err
 	}
-	done := make(chan error, 3)
-	go func() { done <- udp.ActivateAndServe() }()
-	go func() { done <- tcp.ActivateAndServe() }()
+	defer func() {
+		active.stop()
+		if saveErr := f.save(); err == nil {
+			err = saveErr
+		}
+	}()
+	stop := make(chan struct{})
 	if *input {
-		fmt.Println("READY", strconv.Itoa(udp.PacketConn.LocalAddr().(*net.UDPAddr).Port))
+		fmt.Println("READY", strconv.Itoa(active.port))
 		go func() {
 			scanner := bufio.NewScanner(os.Stdin)
 			for scanner.Scan() {
@@ -646,11 +771,12 @@ func run() error {
 					fmt.Println(result)
 				}
 			}
-			done <- nil
+			close(stop)
 		}()
 	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
+	defer signal.Stop(sig)
 	// Check file metadata only. DNS lookups never wait for these file reads.
 	var changes <-chan time.Time
 	if *path != "" {
@@ -665,7 +791,9 @@ func run() error {
 		case <-changes:
 			_ = f.reloadPolicy(false) // retain the last complete policy on errors
 		case <-sig:
-			done <- nil
+			return nil
+		case <-stop:
+			return nil
 		case <-f.wake:
 			if persist == nil {
 				persist = time.After(time.Second)
@@ -675,19 +803,13 @@ func run() error {
 			// If none of the existing upstreams can answer consecutive queries,
 			// end this session so the platform controller can restore DNS.
 			if p.failures.Load() >= 5 {
-				_ = f.save()
 				return errors.New("resolvers unavailable")
 			}
 			if err := f.save(); err != nil {
 				return err
 			}
-		case err := <-done:
-			udp.Shutdown()
-			tcp.Shutdown()
-			if err != nil {
-				return err
-			}
-			return f.save()
+		case err := <-active.done:
+			return err
 		}
 	}
 }

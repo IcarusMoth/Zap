@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,7 +17,12 @@ import (
 
 func testPair(t *testing.T, handler dns.Handler) string {
 	t.Helper()
-	u, s, e := servers(0, nil)
+	return testPairOn(t, handler, false)
+}
+
+func testPairOn(t *testing.T, handler dns.Handler, ipv6 bool) string {
+	t.Helper()
+	u, s, e := loopbackPair(0, nil, ipv6)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -131,13 +137,134 @@ func TestProxy(t *testing.T) {
 }
 func TestEndpoints(t *testing.T) {
 	for _, name := range []string{"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost", "192.0.2.1:53", "", "0.0.0.0", "255.255.255.255", "224.0.0.9"} {
-		if _, err := endpoints(name); err == nil {
-			t.Errorf("invalid upstream %s", name)
+		for _, dual := range []bool{false, true} {
+			if _, _, err := endpoints(name, dual); err == nil {
+				t.Errorf("invalid upstream %s (dual %t)", name, dual)
+			}
 		}
 	}
-	list, err := endpoints("192.168.1.1,2001:db8::1")
-	if err != nil || list[0] != net.JoinHostPort("192.168.1.1", "53") || list[1] != "[2001:db8::1]:53" {
+	list, alternate, err := endpoints("192.168.1.1,2001:db8::1", false)
+	if err != nil || alternate != nil || list[0] != net.JoinHostPort("192.168.1.1", "53") || list[1] != "[2001:db8::1]:53" {
 		t.Fatal("upstream conversion")
+	}
+}
+
+func TestDualStackEndpoints(t *testing.T) {
+	v4, v6, err := endpoints("192.0.2.1,192.0.2.2,2001:db8::1,fd00::1,fe80::1%11", true)
+	if err != nil || !slices.Equal(v4, []string{"192.0.2.1:53", "[2001:db8::1]:53", "192.0.2.2:53", "[fd00::1]:53", "[fe80::1%11]:53"}) ||
+		!slices.Equal(v6, []string{"[2001:db8::1]:53", "192.0.2.1:53", "[fd00::1]:53", "192.0.2.2:53", "[fe80::1%11]:53"}) {
+		t.Fatalf("resolver preference or failover order: %v, %v, %v", v4, v6, err)
+	}
+	if _, _, err := endpoints("fe80::1%11", false); err == nil {
+		t.Fatal("accepted scoped address outside dual-stack mode")
+	}
+	for _, bad := range []string{"::", "::2", "::ffff:192.0.2.1", "::ffff:169.254.1.1%11", "fec0::1", "ff02::1%11", "2001:db8::1%11",
+		"fe80::1", "fe80::1%0", "fe80::1%01", "fe80::1%4294967296", "fe80::1%eth0", "fe80::1%11;whoami", "0.0.0.1", "240.1.2.3"} {
+		if _, _, err := endpoints(bad, true); err == nil {
+			t.Errorf("invalid dual-stack upstream %q", bad)
+		}
+	}
+	var addresses []string
+	for i := 1; i <= 8; i++ {
+		addresses = append(addresses, fmt.Sprintf("192.0.2.%d", i), fmt.Sprintf("2001:db8::%d", i))
+	}
+	full := strings.Join(addresses, ",")
+	if _, _, err := endpoints(full, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range []string{",192.0.2.9", ",2001:db8::9"} {
+		if _, _, err := endpoints(full+extra, true); err == nil {
+			t.Fatal("accepted a ninth address in one family")
+		}
+	}
+}
+
+func TestDualStackWorker(t *testing.T) {
+	f, err := load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var forwarded atomic.Int32
+	upstream := func(ipv6 bool) string {
+		return testPairOn(t, dns.HandlerFunc(func(w dns.ResponseWriter, q *dns.Msg) {
+			forwarded.Add(1)
+			if ipv6 && q.Question[0].Name == "fallback.example.org." {
+				w.WriteMsg(reply(q, dns.RcodeServerFailure))
+				return
+			}
+			r := reply(q, dns.RcodeSuccess)
+			last := byte(4)
+			if ipv6 {
+				last = 6
+			}
+			r.Answer = []dns.RR{&dns.A{
+				Hdr: dns.RR_Header{Name: q.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET},
+				A:   net.IPv4(192, 0, 2, last),
+			}}
+			w.WriteMsg(r)
+		}), ipv6)
+	}
+	v4, v6 := upstream(false), upstream(true)
+	p := &proxy{filter: f, upstream: []string{v4, v6}, upstream6: []string{v6, v4}, slots: make(chan struct{}, 8)}
+	l, err := startListeners(0, p, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.stop()
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		want := "192.0.2.4"
+		if host == "::1" {
+			want = "192.0.2.6"
+		}
+		endpoint := net.JoinHostPort(host, fmt.Sprint(l.port))
+		for _, protocol := range []string{"udp", "tcp"} {
+			client := dns.Client{Net: protocol, Timeout: 2 * time.Second}
+			ask := func(name string, typ uint16, expected string) {
+				t.Helper()
+				q := new(dns.Msg).SetQuestion(dns.Fqdn(name), typ)
+				r, _, err := client.Exchange(q, endpoint)
+				if err != nil || r == nil || r.Id != q.Id || r.Rcode != dns.RcodeSuccess || len(r.Answer) != 1 ||
+					!strings.HasSuffix(r.Answer[0].String(), "\t"+expected) {
+					t.Fatalf("%s %s %s got %v (%v), expected %s", protocol, endpoint, name, r, err, expected)
+				}
+			}
+			before := forwarded.Load()
+			ask("health.zap.invalid", dns.TypeA, "127.0.0.42")
+			ask(blockedCanary, dns.TypeA, "0.0.0.0")
+			ask(blockedCanary, dns.TypeAAAA, "::")
+			if forwarded.Load() != before {
+				t.Fatal("synthetic query escaped to upstream")
+			}
+			ask("ordinary.example.org", dns.TypeA, want)
+			ask("fallback.example.org", dns.TypeA, "192.0.2.4")
+		}
+	}
+}
+
+func TestDualStackConflictReleasesAllSockets(t *testing.T) {
+	// Force the fourth bind to fail. No UDP or IPv4 listener may remain.
+	busy, err := net.ListenTCP("tcp6", &net.TCPAddr{IP: net.IPv6loopback})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	port := busy.Addr().(*net.TCPAddr).Port
+	if l, err := startListeners(port, &proxy{}, true); err == nil {
+		l.stop()
+		t.Fatal("accepted a conflicting IPv6 listener")
+	}
+	v6, err := net.ListenUDP("udp6", &net.UDPAddr{IP: net.IPv6loopback, Port: port})
+	if err != nil {
+		t.Fatal("IPv6 UDP was not released:", err)
+	}
+	defer v6.Close()
+	l, err := startListeners(port, &proxy{}, false)
+	if err != nil {
+		t.Fatal("IPv4 listeners were not released:", err)
+	}
+	l.stop()
+	if len(l.servers) != 2 {
+		t.Fatal("single-stack default changed")
 	}
 }
 

@@ -16,6 +16,10 @@ func TestPowerShellParser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	dualCommand, err := dualFixture().guard(111, 222)
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir, err := windows.GetSystemDirectory()
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +34,7 @@ func TestPowerShellParser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, source := range []string{command, task, setup} {
+	for _, source := range []string{command, dualCommand, task, setup} {
 		parser := exec.Command(filepath.Join(dir, `WindowsPowerShell\v1.0\powershell.exe`),
 			"-NoProfile", "-NonInteractive", "-Command",
 			`$t=$null;$e=$null;$null=[System.Management.Automation.Language.Parser]::ParseInput([Console]::In.ReadToEnd(),[ref]$t,[ref]$e);if($e){$e;exit 1}`)

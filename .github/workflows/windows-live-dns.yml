@@ -1,0 +1,47 @@
+name: Windows Live DNS
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'dns/**'
+      - 'windows/**'
+      - 'tools/windows-installer/build-live-dns.ps1'
+      - '.github/workflows/windows-live-dns.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Check out the triggering revision
+        shell: pwsh
+        run: |
+          $format = switch ($env:GITHUB_SHA.Length) { 64 { 'sha256' } 40 { 'sha1' } default { throw 'Unexpected object ID' } }
+          git init -q --object-format=$format
+          if ($LASTEXITCODE) { exit 1 }
+          git fetch --depth=1 --no-tags "https://github.com/$env:GITHUB_REPOSITORY.git" $env:GITHUB_SHA
+          if ($LASTEXITCODE) { exit 1 }
+          git checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -or (git rev-parse HEAD) -ne $env:GITHUB_SHA) { exit 1 }
+      - name: Test Windows DNS settings and recovery using simulated adapters
+        shell: powershell
+        run: .\dns\windows\test-network.ps1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: dns/go.mod
+          cache: false
+      - name: Build and test the Windows resolver, manager and tray
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64 || exit /b 1
+          pwsh -NoProfile -File .\tools\windows-installer\build-live-dns.ps1
+      - name: Keep the tested development build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Zap-Windows-x64-Live-DNS
+          path: dist/Zap-Windows-x64-Live-DNS.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

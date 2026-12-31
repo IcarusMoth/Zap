@@ -151,10 +151,11 @@ func startResolver(n network) (*resolver, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(path, "-port", "53", "-control", "-upstream", n.Servers, "-state", filepath.Join(dir, "learned-hosts.txt"))
+	args := append(n.workerArgs(53), "-state", filepath.Join(dir, "learned-hosts.txt"))
+	cmd := exec.Command(path, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	cmd.Dir = dir
-	return startWorker(cmd)
+	return n.startWorker(cmd)
 }
 
 func queryCommand(path, dir, script string) ([]byte, error) {
@@ -193,7 +194,11 @@ $adapter = @(Get-NetAdapter -IncludeHidden | Where-Object { ([guid]$_.InterfaceG
 if ($adapter.Count -ne 1) { exit 1 }
 $dns = Get-DnsClientServerAddress -InterfaceIndex $adapter[0].ifIndex -AddressFamily IPv4
 if ('127.0.0.1' -in $dns.ServerAddresses) { exit 1 }
-'clear'`, n.ID)
+if ($%t) {
+    $dns6 = Get-DnsClientServerAddress -InterfaceIndex $adapter[0].ifIndex -AddressFamily IPv6
+    if ('::1' -in $dns6.ServerAddresses) { exit 1 }
+}
+'clear'`, n.ID, n.Servers6 != "")
 	for attempt := 0; ; attempt++ {
 		raw, err := queryCommand(path, dir, script)
 		if err == nil && strings.TrimSpace(string(raw)) == "clear" {
@@ -257,7 +262,7 @@ func run(start bool, lines <-chan string, zap windows.Handle) error {
 		return err
 	}
 	path := filepath.Join(dir, `WindowsPowerShell\v1.0\powershell.exe`)
-	fmt.Println("Zap DNS uses your existing IPv4 DNS servers and temporarily sets this adapter to 127.0.0.1.")
+	fmt.Println("Zap DNS forwards to your existing DNS servers. It temporarily uses 127.0.0.1 and, for dual-stack DNS, ::1.")
 	fmt.Println("Windows will ask once to change DNS and schedule automatic recovery.")
 	if !start {
 		fmt.Print("Press Enter to enable, or close this window to cancel. ")
@@ -348,7 +353,7 @@ func run(start bool, lines <-chan string, zap windows.Handle) error {
 			request = true
 		}
 		if !request && time.Now().After(nextProbe) {
-			request = !health("127.0.0.1:53")
+			request = !n.healthy(53)
 			nextProbe = time.Now().Add(5 * time.Second)
 		}
 		if request {

@@ -22,7 +22,7 @@ When either switch is on, the extension checks community timestamps with [Sponso
 
 ## Startup and live DNS
 
-1. Keep **Zap.exe**, **ZapDNSManager.exe** and **ZapDNS.exe** together in a stable folder on a fixed local drive. Use a personal network with one eligible IPv4 adapter. Avoid managed networks, VPNs and custom DNS configurations.
+1. Keep **Zap.exe**, **ZapDNSManager.exe** and **ZapDNS.exe** together in a stable folder on a fixed local drive. Use one physical adapter on a personal network with IPv4 DNS. The development build also supports IPv6 resolvers on that adapter. Avoid managed networks, VPNs and custom DNS configurations.
 2. Right-click the lightning icon and choose **Startup… → Enable both…**. Approve the Windows prompt once to authorize the DNS settings task. Cancelling this first approval leaves sign-in disabled. Separate controls allow either feature alone.
 3. Open **Startup…** again to check status. **Launch at sign-in** starts Zap for your Windows account. **Live DNS with Zap** starts the resolver when you open Zap manually or at sign-in. **Running** confirms the DNS session. **Connecting** can mean the network is unavailable or incompatible. Windows may delay sign-in apps. Check Windows Startup Apps if Zap does not start.
 4. **Quit Zap** ends this DNS session and requests restoration of the previous settings. **Disable live DNS with Zap** also stops automatic DNS on future launches. **Disable launch at sign-in** removes only the matching Zap startup entry. Turn off both before moving the folder. Run `.\ZapDNSManager.exe remove` in the extracted folder and approve Windows elevation to remove the dormant DNS settings task before uninstalling.
@@ -90,6 +90,12 @@ The only UI Automation lookup happens after the selection. It runs on a worker w
 **Blocked hosts** allows manual review of seven specific ad hostnames. When learned rules exist, select **Manual blocks** to see the seven entries. Select only a verified hostname. Confirm the all-app scope, approve Windows elevation, then confirm the change in the helper. The helper accepts only the built-in actions and hostname list. It preserves other entries and declines a pre-existing mapping.
 
 These rules persist after exit, across users and across all applications using system name resolution. **Blocked hosts → Unblock** removes a matching manual entry. **External** indicates a rule managed outside Zap. **Automatic** indicates a host in the automatic section. Undo unwanted blocks before deleting Zap. No live traffic tracing or HTTPS inspection is built into this version.
+
+## Windows dual-stack development build
+
+From an x64 Visual Studio Developer PowerShell with Go 1.27.4 installed, run `pwsh -NoProfile -File .\tools\windows-installer\build-live-dns.ps1` in the repository root. The script builds all three executables together, checks their embedded hashes and runs the tests. The resulting `dist/Zap-Windows-x64-Live-DNS.zip` is an unsigned development build. The published 0.7.3 installer predates dual-stack support.
+
+Quit Zap and verify DNS restoration before replacing the three executables together. Keep a backup of the matching originals. Leave the installed Add-ons folder in place. Open Zap, choose **Startup → Reauthorize live DNS** and approve the new helper once. Reopen Startup to check for **Running**. Replacing the files alone does not authorize the new task.
 
 ## Offline Windows smoke test
 

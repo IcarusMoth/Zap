@@ -27,7 +27,7 @@ function Get-ZapProcess([uint32]$number, [string]$name, [string]$digest) {
     return $process
 }
 
-$udp = @(Get-NetUDPEndpoint -LocalPort 53)
+$udp = @(Get-NetUDPEndpoint -LocalPort 53 | Where-Object LocalAddress -eq '127.0.0.1')
 if ($udp.Count -ne 1 -or $udp[0].LocalAddress -ne '127.0.0.1') { throw 'Unexpected UDP port owner.' }
 $workerID = [uint32]$udp[0].OwningProcess
 $workerInfo = Get-ZapProcess $workerID 'ZapDNS.exe' $workerHash
@@ -42,9 +42,17 @@ $adapterID = ([guid]$prior.ID).ToString('B')
 $adapterIndex = [uint32]$prior.Index
 $gateway = [string]$prior.Gateway
 $wasStatic = [bool]$prior.Static
-$forwarding = [regex]::Match($workerInfo.CommandLine,' -port 53 -control -upstream ([0-9.,]+) -state ')
+$original6 = [string]$prior.Servers6
+$wasStatic6 = [bool]$prior.Static6
+$expected = $original
+if ($original6) { $expected += ',' + $original6 + ' -dual-stack' }
+# Match the actual flags immediately after the verified worker path. Never
+# accept a second, unrelated group of flags inside a path or extra arguments.
+$pattern = '\A(?:' + [char]34 + '([^' + [char]34 + ']+)' + [char]34 + '|(\S+)) -port 53 -control -upstream ([0-9a-fA-F.,:%]+(?: -dual-stack)?) -state '
+$forwarding = [regex]::Match($workerInfo.CommandLine,$pattern)
 if ($original -notmatch '^[0-9.]+(,[0-9.]+){0,7}$' -or
-    !$forwarding.Success -or $forwarding.Groups[1].Value -ne $original) { throw 'Unexpected forwarding configuration.' }
+    !$forwarding.Success -or ($forwarding.Groups[1].Value + $forwarding.Groups[2].Value) -ne $workerInfo.ExecutablePath -or
+    $forwarding.Groups[3].Value -cne $expected) { throw 'Unexpected forwarding configuration.' }
 foreach ($server in ($original -split ',')) {
     $ip = [Net.IPAddress]::Parse($server)
     if ($ip.AddressFamily -ne 'InterNetwork' -or $ip.ToString() -ne $server -or
@@ -52,3 +60,4 @@ foreach ($server in ($original -split ',')) {
         $ip.GetAddressBytes()[0] -ge 224 -or $server -like '169.254.*') { throw 'Not an eligible upstream.' }
 }
 $savedConfig = '$adapterID = ''' + $adapterID + '''; $original = ''' + $original + '''; $wasStatic = $' + $wasStatic + '; '
+$savedConfig += '$original6 = ''' + $original6 + '''; $wasStatic6 = $' + $wasStatic6 + '; '
