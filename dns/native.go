@@ -186,7 +186,7 @@ func replaceLocal(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return replaceSnapshot(tmp.Name(), path)
 }
 
 // Accepted inputs must also be usable by all receiving profiles. Mirror the

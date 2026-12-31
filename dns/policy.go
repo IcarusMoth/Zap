@@ -26,25 +26,11 @@ var badPolicy = errors.New("invalid local policy file")
 // Every input is a bounded local file of hostnames. Missing files represent
 // an empty list. Reject symlinks, non-regular files and malformed snapshots.
 func visitLines(path string, visit func(string) error) error {
-	info, err := os.Lstat(path)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxPolicyBytes {
-		return badPolicy
-	}
-	in, err := os.Open(path)
-	if err != nil {
+	in, err := openPolicySnapshot(path)
+	if err != nil || in == nil {
 		return err
 	}
 	defer in.Close()
-	opened, err := in.Stat()
-	if err != nil || !os.SameFile(info, opened) {
-		return badPolicy
-	}
 	r := &io.LimitedReader{R: in, N: maxPolicyBytes + 1}
 	rows := bufio.NewScanner(r)
 	count := 0
@@ -64,6 +50,36 @@ func visitLines(path string, visit func(string) error) error {
 		return badPolicy
 	}
 	return rows.Err()
+}
+
+// A writer can publish a fresh file between Lstat and Open. Revalidate
+// before scanning so callbacks never see a mix of two generations.
+func openPolicySnapshot(path string) (*os.File, error) {
+	for range 4 {
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() || info.Size() > maxPolicyBytes {
+			return nil, badPolicy
+		}
+		in, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		opened, err := in.Stat()
+		if err == nil && os.SameFile(info, opened) && opened.Mode().IsRegular() && opened.Size() <= maxPolicyBytes {
+			return in, nil
+		}
+		in.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return nil, badPolicy
 }
 
 func visitHosts(path string, visit func(string) error) error {

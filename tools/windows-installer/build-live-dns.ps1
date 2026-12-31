@@ -74,6 +74,7 @@ try {
     if (!(Read-ZapImage $manager).Contains($workerPin)) { throw 'Incorrect worker pin in manager' }
     $managerPin = Get-ZapHash $manager
     Invoke-ZapGo test -mod=readonly -count=1 -v . ./windows
+    Invoke-ZapGo test -mod=readonly -count=20 -run '^TestPolicyConcurrency$' .
 
     $notices = [IO.File]::ReadAllText("$build\shared\NOTICE.txt")
     $goRoot = Invoke-ZapGo env GOROOT

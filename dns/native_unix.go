@@ -7,6 +7,8 @@ import (
 	"os"
 )
 
+func replaceSnapshot(tmp, path string) error { return os.Rename(tmp, path) }
+
 func lockBridge(path string) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW, 0600)
 	if err != nil {

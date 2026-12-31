@@ -327,10 +327,7 @@ func (f *filter) save() (err error) {
 	if err = tmp.Close(); err != nil {
 		return err
 	}
-	if err = os.Rename(tmp.Name(), f.path); err != nil {
-		return err
-	}
-	return nil
+	return replaceSnapshot(tmp.Name(), f.path)
 }
 func (f *filter) blocked(s string) bool {
 	return !f.playback(s) && f.blockedWithoutPlayback(s)
