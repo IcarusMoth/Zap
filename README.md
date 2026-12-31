@@ -11,6 +11,10 @@ Both installers include the desktop app and add-ons for Chrome, Edge and Firefox
 | macOS 14.8.9 or later on Apple Silicon or Intel | `~/Applications/Zap Setup/Browser-Setup.html` |
 | Windows 10 or 11 x64 | Start → Zap → Zap Browser Setup |
 
+## iPhone and iPad
+
+[Set up automatic DNS filtering](mobile/profiles/README.md) with the free sing-box MT app. The remote profiles and blocklists update through GitHub.
+
 ## Automatic updates
 
 Install 0.7.0 or later once. Earlier versions cannot fetch updates. Use **Updates** in the menu bar or tray to check now or turn automatic updates off. By default Zap checks at launch and about every 12 hours. It downloads updates from this public repository without a GitHub account.

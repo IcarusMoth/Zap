@@ -1,0 +1,71 @@
+name: Publish iOS DNS profiles
+on:
+  workflow_run:
+    workflows: ["Refresh ad filters"]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/profiles/**'
+      - '.github/workflows/ios-profiles.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: zap-ios-profiles
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'IcarusMoth/Zap' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the trusted main revision
+        run: |
+          set -euo pipefail
+          case "${#GITHUB_SHA}" in
+            64) git init -q --object-format=sha256 ;;
+            40) git init -q --object-format=sha1 ;;
+            *) exit 1 ;;
+          esac
+          git fetch -q --depth=1 --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Download published data and checksum-pinned sing-box
+        run: |
+          set -euo pipefail
+          mkdir feed output
+          for file in Zap-filters.json Zap-filters.zip; do
+            curl -q -fsSL --retry 3 --max-time 60 --proto '=https' --proto-redir '=https' \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/zap-filters/$file" -o "feed/$file"
+          done
+          cd "$RUNNER_TEMP"
+          curl -q -fsSL --retry 3 --max-time 90 --proto '=https' --proto-redir '=https' \
+            https://github.com/SagerNet/sing-box/releases/download/v1.14.13/sing-box-1.14.13-linux-amd64.tar.gz -o engine.tar.gz
+          echo "330664c1c5e10594ca2800a92365459afff3edaf1fae23d8231704f9c136bdb6  engine.tar.gz" | sha256sum -c -
+          tar -xzf engine.tar.gz --strip-components=1 sing-box-1.14.13-linux-amd64/sing-box
+          ./sing-box version
+      - name: Verify signature, generate profiles and test refresh and recovery
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/sing-box"
+          python3 -B mobile/profiles/build.py --feed feed --sing-box "$engine" --output output/Zap-iOS-DNS.zip
+          python3 -B mobile/profiles/test_profiles.py --feed feed --sing-box "$engine" --assets output
+          python3 -B mobile/profiles/test_refresh.py --sing-box "$engine" --assets output
+      - name: Publish only changed files to the iOS prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B mobile/profiles/publish.py output
+      - name: Test both public subscriptions with fresh caches
+        run: |
+          set -euo pipefail
+          python3 -B mobile/profiles/check_public.py output
+          python3 -B mobile/profiles/test_profiles.py --assets output --sing-box "$RUNNER_TEMP/sing-box" --live
