@@ -1,0 +1,11 @@
+<resources>
+    <style name="Zap" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#070708</item>
+        <item name="android:colorAccent">#FFFFFF</item>
+        <item name="android:colorBackground">#0C0C0E</item>
+        <item name="android:colorPrimary">#121214</item>
+        <item name="android:navigationBarColor">#070708</item>
+        <item name="android:statusBarColor">#070708</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

@@ -1,0 +1,85 @@
+name: Android update test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/android/**'
+      - '.github/workflows/android.yml'
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    if: github.repository == 'IcarusMoth/Zap' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [33, 36]
+    steps:
+      - name: Check out the public source
+        run: |
+          set -euo pipefail
+          case "${#GITHUB_SHA}" in
+            64) git init -q --object-format=sha256 ;;
+            40) git init -q --object-format=sha1 ;;
+            *) exit 1 ;;
+          esac
+          git fetch -q --depth=1 --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Prepare a disposable Android emulator
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          image="system-images;android-$API;google_apis;x86_64"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "emulator" "platform-tools" "$image" >/dev/null
+          echo no | avdmanager create avd --name zap --package "$image" --force
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" @zap -no-window -no-audio -no-snapshot -no-boot-anim \
+            -gpu swiftshader_indirect -port 5554 -accel on > "$RUNNER_TEMP/emu.log" 2>&1 &
+      - name: Build and validate signed fixtures with disposable keys
+        run: |
+          set -euo pipefail
+          mkdir feed
+          for name in Zap-filters.json Zap-filters.zip; do
+            curl -q -fsSL --retry 3 --max-time 60 --proto '=https' --proto-redir '=https' \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/zap-filters/$name" -o "feed/$name"
+          done
+          bash mobile/android/tests/test-core.sh
+          bash mobile/android/tests/test-app-feed.sh
+          bash mobile/android/tests/test-feed.sh feed
+          bash mobile/android/tests/upgrade-fixture.sh feed
+      - name: Verify the filter refresh and self-update on Android
+        env:
+          ANDROID_SERIAL: emulator-5554
+        run: |
+          set -euo pipefail
+          timeout 180 adb wait-for-device || { tail -50 "$RUNNER_TEMP/emu.log"; exit 1; }
+          timeout 200 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          package=app.zap.mobile
+          adb install .build/mobile/test-upgrade.apk
+          adb shell appops set "$package" REQUEST_INSTALL_PACKAGES allow
+          adb shell am start -W -n "$package/.MainActivity"
+          expected=$(python3 -c 'import xml.etree.ElementTree as t;print(t.parse("mobile/android/AndroidManifest.xml").getroot().get("{http://schemas.android.com/apk/res/android}versionCode"))')
+          for attempt in {1..45}; do
+            adb shell dumpsys package "$package" > "$RUNNER_TEMP/package.txt"
+            if grep -q "versionCode=$expected " "$RUNNER_TEMP/package.txt"; then break; fi
+            sleep 2
+          done
+          adb logcat -d -s ZapTest:I AndroidRuntime:E > "$RUNNER_TEMP/check.log"
+          cat "$RUNNER_TEMP/check.log"
+          grep -q 'Verified filter update' "$RUNNER_TEMP/check.log"
+          grep "versionCode=$expected " "$RUNNER_TEMP/package.txt"
+          adb shell am start -W -n "$package/.MainActivity"
+          sleep 3
+          adb shell pidof "$package"
+          adb shell dumpsys jobscheduler > "$RUNNER_TEMP/jobs.txt"
+          grep -F 'app.zap.mobile/.UpdateJob' "$RUNNER_TEMP/jobs.txt"
+          echo "Verified automatic filter refresh, app replacement and update scheduling."

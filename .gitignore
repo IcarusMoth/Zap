@@ -57,3 +57,16 @@ xcuserdata/
 # Local research and verification notes
 /Verification.md
 /Ad-*.md
+
+# Mobile SDK state, local builds and signing material
+*.apk
+*.apk.idsig
+*.aab
+*.keystore
+*.jks
+*.pass
+*.pkcs12
+*.ipa
+*.xcarchive/
+.gradle/
+local.properties
