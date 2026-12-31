@@ -107,7 +107,9 @@ try {
         }
     } finally { $zip.Dispose() }
     Copy-Item -LiteralPath "$build\$name" -Destination "$dist\$name" -Force
-    Get-FileHash -LiteralPath "$dist\$name", $worker, $manager, $desktop -Algorithm SHA256
+    foreach ($file in @("$dist\$name", $worker, $manager, $desktop)) {
+        Write-Output ('{0}  {1}' -f (Get-ZapHash $file), [IO.Path]::GetFileName($file))
+    }
 } finally {
     Pop-Location
     foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key, $saved[$key]) }
