@@ -21,7 +21,7 @@ playback = {f'https://{name}/*' for name in (
 with ZipFile(here / 'dist/Zap-Safari.zip') as archive:
     app = plistlib.loads(archive.read(root + 'Info.plist'))
     assert app['CFBundleIdentifier'] == 'personal.zap.safari'
-    assert app['CFBundleVersion'] == '74' and app['CFBundleShortVersionString'] == '0.7.4'
+    assert app['CFBundleVersion'] == '75' and app['CFBundleShortVersionString'] == '0.7.5'
     for name, suffix, point, handler in (
         ('ZapRules', 'rules', 'content-blocker', 'ZapBlockerHandler'),
         ('ZapYouTube', 'youtube', 'web-extension', 'ZapYouTubeHandler')
@@ -76,14 +76,18 @@ with ZipFile(here / 'dist/Zap-Safari.zip') as archive:
         scripts = [(['youtube-response.js'], 'MAIN', hosts, True),
                    (['youtube-player.js','sponsor-player.js'], 'ISOLATED', hosts, True),
                    (['playback.js'], 'MAIN', playback, False),
-                   (['playback-session.js'], 'ISOLATED', playback, False)]
+                   (['playback-session.js'], 'ISOLATED', playback, False),
+                   (['articles.js','articles-safari.js'], 'ISOLATED', {'http://*/*','https://*/*'}, False)]
         assert len(manifest['content_scripts']) == len(scripts)
+        assert manifest['content_scripts'][-1]['exclude_matches'] == manifest['optional_host_permissions']
         for item, (names, world, scope, frames) in zip(manifest['content_scripts'], scripts):
             assert set(item['matches']) == scope
             assert item['world'] == world and item['js'] == names
             assert item['run_at'] == 'document_start' and item['all_frames'] is frames
         pages = [name for names, *_ in scripts for name in names]
-        for filename in (*pages, *manifest['background']['scripts'], 'sponsor-toggle.js',
+        assert b'src="articles-toggle.js"' in archive.read(resources + 'sponsor.html')
+        for filename in (*pages, *manifest['background']['scripts'], 'sponsor-toggle.js', 'articles-toggle.js',
                          'popup.css', *manifest['icons'].values()):
-            assert archive.read(resources + filename) == (source / filename).read_bytes(), filename
-print('Verified Safari extensions, rule pack, YouTube and playback scope, entitlements and scripts.')
+            folder = here if filename in ('articles-safari.js', 'articles-toggle.js') else source
+            assert archive.read(resources + filename) == (folder / filename).read_bytes(), filename
+print('Verified Safari extensions, article, YouTube and playback scopes, rule pack, entitlements and scripts.')

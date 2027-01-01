@@ -6,9 +6,18 @@
   <title>Zap for YouTube</title>
   <link rel="stylesheet" href="popup.css">
   <script defer src="sponsor-toggle.js"></script>
+  <script defer src="articles-toggle.js"></script>
 </head>
 <body>
   <header><img src="icons/32.png" width="26" height="26" alt=""><h1>Zap for YouTube</h1></header>
+  <section id="articlePanel" hidden>
+    <div id="site"></div>
+    <div class="row" id="articleRow"><label for="articleOption">Hide subscription popups</label>
+      <button type="button" id="articleOption" role="switch" aria-checked="true" aria-label="Hide subscription popups on this site">On</button>
+    </div>
+    <p id="articleStatus" role="status"></p>
+    <button hidden id="reload" type="button">Reload this tab to apply changes</button>
+  </section>
   <section id="sponsors"></section>
 </body>
 </html>

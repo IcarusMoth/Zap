@@ -14,7 +14,7 @@ from zipfile import ZipFile
 here = Path(__file__).resolve().parent
 project = here.parents[1]
 release = project / 'dist'
-version = '0.7.4'
+version = '0.7.5'
 minimum = '14.8.9'
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('package', type=Path, nargs='?',

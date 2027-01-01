@@ -16,6 +16,9 @@ for browser in ("chromium", "firefox"):
         groups = json.loads(z.read("filter-map.json"))
         m = json.loads(z.read("manifest.json"))
         assert m["manifest_version"] == 3
+        assert m["content_scripts"][0] == {"matches":["http://*/*","https://*/*"],
+            "js":["policy.js","articles.js","content.js"],"run_at":"document_start","all_frames":False}
+        assert z.read("articles.js") == (base/"src/articles.js").read_bytes()
         for script in ("youtube-response.js", "youtube-player.js", "youtube-registration.js",
                        "sharing.js", "background.js"):
             assert z.read(script) == (base / "src" / script).read_bytes()

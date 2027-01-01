@@ -7,6 +7,10 @@ const menuId = 'zap-choose';
 const menu = api.contextMenus || api.menus;
 const key = host => 'hidden:' + host;
 const skipKey = host => 'ignored:' + host;
+async function articlesEnabled(site) {
+  const key = 'articleOff:' + site;
+  return (await api.storage.local.get(key))[key] !== true;
+}
 
 // Recreate on install or browser startup, never for each worker wake.
 async function updatePlayerScripts() {
@@ -81,7 +85,8 @@ async function state(site) {
       playerReady = await api.permissions.contains({origins:['https://' + site + '/*']});
     } catch { playerReady = false; }
   }
-  return {ok:true, site, syncStatus:sharing?.status(), paused:pauses.has(site), playerReady, rules:await fixes(site),
+  return {ok:true, site, syncStatus:sharing?.status(), paused:pauses.has(site), playerReady,
+    articles:await articlesEnabled(site), rules:await fixes(site),
     learned:[...(sources.get(site)?.values() || [])].map(row => row.src),
     skipped:await ignored(site)};
 }
@@ -216,6 +221,11 @@ async function dispatch(m, sender) {
     const site = m.site;
     if (!policy.validHost(site)) throw new Error('Invalid site');
     if (m.kind === 'pause') await setPause(site, m.value);
+    if (m.kind === 'articles' && typeof m.value === 'boolean') {
+      const key = 'articleOff:' + site;
+      if (m.value) await api.storage.local.remove(key);
+      else await api.storage.local.set({[key]:true});
+    }
     if (m.kind === 'remove') await removeSelector(site, m.selector);
     if (m.kind === 'disable') await disableSources(site, [m.src]);
     if (m.kind === 'restore') await restoreSource(site, m.src);
@@ -235,7 +245,9 @@ async function dispatch(m, sender) {
   }
   if ((await indexRules()).pauses.has(site)) return {ok:false, paused:true};
   if (m.kind === 'load') {
-    await applyCSS(sender, policy.appearance(site, await fixes(site)));
+    const [selectors, articles] = await Promise.all([fixes(site), articlesEnabled(site)]);
+    await applyCSS(sender, policy.appearance(site, selectors));
+    return {ok:true, articles};
   } else if (m.kind === 'detect') {
     return {ok:true, added:(await learn(site, m.sources)).length};
   } else if (m.kind === 'save') {
@@ -270,7 +282,7 @@ api.runtime.onMessage.addListener((message, sender, answer) => {
     return result;
   };
   let task;
-  if (['detect','save','pause','remove','disable','restore','undo','state'].includes(message?.kind)) {
+  if (['detect','save','pause','articles','remove','disable','restore','undo','state'].includes(message?.kind)) {
     task = edits.then(run);
     edits = task.catch(() => {});
   } else task = run();

@@ -90,7 +90,7 @@ struct SafariPanel: View {
                         .font(.system(size:12)).textSelection(.enabled)
                 }.frame(height:124)
             } else {
-                Text("Each time Safari starts, select Allow unsigned extensions in Developer settings. Enable both extensions, allow Zap for YouTube on the listed sites you use, then reload videos.")
+                Text("Each time Safari starts, select Allow unsigned extensions in Developer settings. Enable both extensions and allow Zap for YouTube on article and video sites. Reload open tabs.")
                     .font(.system(size:13)).foregroundStyle(Color(white:0.77)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
                 Text("Choose YouTube skips in Zap to control paid sponsorships and creator promotions. In Safari, open Zap for YouTube and select Allow SponsorBlock if prompted.")
                     .font(.system(size:13)).foregroundStyle(Color(white:0.77)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)

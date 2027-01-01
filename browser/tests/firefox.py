@@ -76,6 +76,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 str(self.server.server_port).encode("ascii") + b"""/new.js"></script></div>
 <div id="normal"><script src="/normal.js"></script></div>"""
             mime = "text/html"
+        elif self.path == "/article":
+            payload = b"""<!doctype html><title>Route review</title>
+<style>html,body{overflow:hidden} article{max-width:600px;margin:auto;font:18px/1.6 sans-serif}
+.paywall-overlay{position:fixed;inset:0;display:grid;place-items:center;background:#0009}
+section{background:white;padding:48px}</style>
+<article><h1>Tram project enters final review</h1>""" + (
+                b"<p>The line will connect the local station to the riverside path. "
+                b"Residents can comment on the proposed station locations at next week's meeting.</p>" * 20
+            ) + b"""<aside id="inline">Subscribe for unlimited access</aside></article>
+<div id="overlay" class="paywall-overlay"><section class="subscription-modal" role="dialog" aria-modal="true">
+<h2>Subscribe to continue reading</h2><button>Subscribe now</button>
+<button aria-label="Close" onclick="this.closest('#overlay').remove();
+document.documentElement.style.overflow=document.body.style.overflow='auto'">Close</button>
+</section></div>"""
+            mime = "text/html"
         elif self.path.split("?")[0] == "/watch":
             payload, mime = PLAYER, "text/html"
         elif self.path == "/stream":
@@ -153,6 +168,23 @@ def check_player(command, url, active):
     else:
         time.sleep(0.3)
         assert run(state) == normal
+
+
+def check_article(command, url, installed):
+    command("WebDriver:Navigate", url=url)
+    expected = [installed, installed, 20, True]
+    for _ in range(60):
+        state = command("WebDriver:ExecuteScript", script="""
+            return [!!document.elementFromPoint(innerWidth/2, innerHeight/2)?.closest('article'),
+                    [document.documentElement,document.body].every(el =>
+                        !['hidden','clip'].includes(getComputedStyle(el).overflowY)),
+                    document.querySelectorAll('article p').length,
+                    !!document.getElementById('inline')?.getClientRects().length];
+        """, args=[], newSandbox=True)["value"]
+        if state == expected:
+            return
+        time.sleep(0.05)
+    raise AssertionError((url, state, expected))
 
 
 def check_stream(command, url, installed, supported=True):
@@ -293,6 +325,7 @@ def test(work, server, cleanup):
             print("Firefox", session["capabilities"]["browserVersion"], flush=True)
             origin = "http://127.0.0.1:" + str(server.server_port) + "/"
             watch = origin.replace("127.0.0.1", "www.youtube.test") + "watch?v=zap-test-00"
+            article = origin.replace("127.0.0.1", "publisher.test") + "article"
             playback = origin.replace("127.0.0.1", "www.paramountplus.test") + "stream"
             def check(url=origin):
                 command("WebDriver:Navigate", url=url)
@@ -305,6 +338,7 @@ def test(work, server, cleanup):
             hits.clear()
             check_player(command, watch, False)
             check_stream(command, playback, False)
+            check_article(command, article, False)
             answer = command("Addon:Install",path=str(addon),temporary=True)
             time.sleep(2)
             check_player(command, watch, True)
@@ -313,6 +347,8 @@ def test(work, server, cleanup):
             check_stream(command, playback, True)
             check_stream(command, playback.replace("www.paramountplus.test", "unrelated.test"), True, False)
             print("PASS Firefox playback bootstrap, manifest load, tracker block and unrelated site", flush=True)
+            check_article(command, article, True)
+            print("PASS Firefox article dialog removal, scrolling and inline subscription preservation", flush=True)
             after = check()
             print("Firefox fixture:",after,hits,flush=True)
             assert after == ["none","block"] and hits == ["/normal.js"]

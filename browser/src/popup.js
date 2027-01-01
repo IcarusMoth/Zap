@@ -21,6 +21,9 @@ async function request(values) {
       get('message').textContent = player + ' filters unavailable. Check site access, then reload Zap and this tab.';
     }
     get('toggle').textContent = paused ? 'Resume on this site' : 'Pause on this site';
+    get('articleRow').hidden = paused;
+    get('articleOption').textContent = state.articles ? 'On' : 'Off';
+    get('articleOption').setAttribute('aria-checked',String(state.articles));
     const list = get('rules');
     list.replaceChildren();
     for (const selector of state.rules) {
@@ -63,6 +66,8 @@ async function request(values) {
   } finally { setBusy(false); }
 }
 get('toggle').addEventListener('click', () => request({kind:'pause',value:!paused}));
+get('articleOption').addEventListener('click', () =>
+  request({kind:'articles',value:get('articleOption').getAttribute('aria-checked')!=='true'}));
 get('reload').addEventListener('click', async () => {
   if (globalThis.ZapPolicy.host((await api.tabs.get(tabId)).url) === site) await api.tabs.reload(tabId);
   window.close();

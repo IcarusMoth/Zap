@@ -24,4 +24,8 @@ code{overflow-wrap:anywhere;font-size:11.5px}
 #sponsors h2{margin:0 0 7px}
 #sponsors p{margin-top:6px}
 #paidStatus,#creatorStatus{color:white;font-size:13px;font-weight:500}
+#articleRow{margin-top:12px;padding:13px 0 0}
+#articleRow[hidden]{display:none}
+#articleOption{min-width:50px}
+#articleOption[aria-checked=true]{color:#111;background:#fafafa;border-color:#fafafa}
 #sponsorGrant{margin-top:10px;width:100%}

@@ -8,6 +8,7 @@
   const resourceTags = new Set(['img','iframe','script','video','audio','source']);
   const slots = policy.slotSelector(site);
   api.runtime.sendMessage({kind:'load'}).then(status => {
+    if (status?.ok && status.articles !== false) globalThis.ZapArticles?.start();
     if (status?.ok && policy.learnableSite(site)) observeSlots();
   }).catch(() => {});
 

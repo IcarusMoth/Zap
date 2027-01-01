@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	currentRelease = "0.7.4"
+	currentRelease = "0.7.5"
 	repository     = "IcarusMoth/Zap"
 	releases       = "https://github.com/" + repository + "/releases/"
 	maxInstaller   = 128 << 20

@@ -1,4 +1,4 @@
-# Zap 0.7.4 for Windows
+# Zap 0.7.5 for Windows
 
 Run **Zap.exe** from the extracted Windows ZIP as a regular user on Windows 10 or 11 x64. It is a portable, unsigned development build. The lightning icon appears in the notification area, sometimes under the hidden icons arrow. Zap does not install a driver, add a certificate, change startup settings or block any hosts on first launch.
 
@@ -13,6 +13,10 @@ Right-click the tray icon and open **Updates**. **Automatic updates** is on by d
 Zap checks the app and filter signatures separately. Live DNS uses verified filter updates. Saved exceptions and learned rules stay in place. Changes to the Windows hosts file still require your approval. A failed download leaves the last verified data available.
 
 The installed version prepares verified upgrades in the background, exits to let Live DNS restore the previous settings, then restarts. Authorize the updated DNS helper when prompted if you previously used automatic Live DNS. After an unsuccessful installation, use **Updates → Install update…** to retry. Automatic installation runs at most once per version. A portable copy offers the regular installer and leaves the portable folder intact. Reload updated add-ons in Chromium browsers and approve the Firefox Developer Edition package if needed.
+
+## Article popups
+
+The Zap add-ons for Chrome, Edge and Firefox Developer Edition automatically hide recognized subscription prompts over articles that have already loaded. Allow website access and reload the page after updating the add-on. Zap cannot retrieve text the publisher has withheld.
 
 ## YouTube skips
 

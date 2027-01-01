@@ -23,7 +23,7 @@ mkdir -p "$work"/{dns/data,safari,arm64,x86_64} "$app/Contents"/{MacOS,Resources
 # generator's scratch files away from the developer's existing Safari build.
 cp dns/{go.mod,go.sum,*.go} "$work/dns/"
 cp shared/{maximum,suffixes,expanded}.txt "$work/dns/data/"
-cp safari/{generate,bundle,verify}.py safari/sponsor.html "$work/safari/"
+cp safari/{generate,bundle,verify}.py safari/articles-{safari,toggle}.js safari/sponsor.html "$work/safari/"
 ln -s "$root/shared" "$root/browser" "$work/"
 (
     cd "$work/safari"
@@ -50,7 +50,7 @@ mkdir -p "$youtube/Contents/Resources/icons"
 cp browser/src/icons/{16,32,128}.png "$youtube/Contents/Resources/icons/"
 cp browser/src/youtube-{response,player}.js browser/src/sponsor-{player,background,toggle}.js \
     browser/src/playback.js browser/src/playback-{session,background}.js \
-    browser/src/popup.css safari/sponsor.html "$youtube/Contents/Resources/"
+    browser/src/popup.css browser/src/articles.js safari/articles-{safari,toggle}.js safari/sponsor.html "$youtube/Contents/Resources/"
 
 build_slice() {
     local arch=$1 goarch=$2 out="$work/$1"

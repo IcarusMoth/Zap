@@ -25,6 +25,14 @@ The bridge accepts up to 4,096 host changes per update. If the browser cannot ap
 
 Use the desktop **Exceptions** control for a single network hostname. The toolbar’s site pause remains local to that profile. Use **[YouTube skips](Sponsors.md)** in the desktop app to enable paid sponsorships or creator promotions across all connected browsers. The popup shows their status and requests any missing SponsorBlock permission.
 
+## Article popups
+
+**Hide subscription popups** is on by default. Zap checks article pages at startup and when a page adds a popup, so it can hide recognized prompts and their backdrops before the next paint. Some prompts can flash briefly. Zap restores scrolling on the page when it detects a matching lock. It leaves inline offers, checkout forms, sign-in screens and consent dialogs alone. Publishers may send only an excerpt. Zap cannot supply missing text or change account access.
+
+To allow a site's prompts, open the Zap toolbar popup, turn off **Hide subscription popups** and reload the page. The setting is local to that hostname and browser profile. **Pause on this site** also pauses article filtering. [Safari](../safari/README.md#article-popups) uses the same filter in **Zap for YouTube** on sites where it has website access.
+
+The filter checks paragraph lengths and reads popup labels and text locally. It never stores or sends the article or dialog text. It does not clear cookies, follow subscription links or submit forms. Popup detection creates no DNS or learned ad rules.
+
 ## Streaming compatibility
 
 Some [streaming players](https://developers.google.com/ad-manager/dynamic-ad-insertion/sdk/html5/get-started/full-service) deliver video and ads through the same servers. On supported sites, Zap allows the HTTPS requests needed to load the player, start a stream and fetch its playlists. Following [uBlock Origin’s compatibility rules](https://github.com/uBlockOrigin/uAssets/blob/master/filters/filters-2024.txt#L110-L116), Zap handles the player’s ad-block flag at page load and supplies local replacements for optional ad tags and images. Other ad requests and tracking remain subject to normal filtering. Ads embedded in the video may still play. Reload the page after pausing or resuming Zap.
@@ -83,5 +91,7 @@ With Playwright and its Chromium executable installed, run `node browser/tests/y
 Run `node browser/tests/dynamic.cjs` with Playwright to check dynamic ad detection, ordinary page changes and bounded learning. Use `--baseline` followed by a previous source directory to compare scan work.
 
 Run `node browser/tests/filter-updates-chromium.cjs` with Playwright to exercise the compiled matcher and verify filter scope, version reuse, grouped removals and rollback in a temporary offline profile.
+
+Run `node browser/tests/articles-chromium.cjs` with Playwright to check initial and late subscription prompts, native dialogs, scrolling, reused account forms, site exceptions and pause behavior on offline fixtures.
 
 The Playwright tests `shared-chromium.cjs` and `sponsors-chromium.cjs` run with disposable profiles. The first uses the staged ZapDNS binary in the Mac bundle. The second uses an offline SponsorBlock response. Set `ZAP_FIXTURE_BRIDGE=1` in the Firefox test to exercise the local bridge with a temporary uniquely named native manifest.

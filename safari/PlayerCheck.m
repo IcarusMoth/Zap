@@ -5,10 +5,52 @@
 // profile, player requests, media files or navigation to a real site.
 @interface PlayerCheck : NSObject <WKNavigationDelegate>
 @property BOOL streaming;
+@property BOOL article;
+@property BOOL off;
+@property BOOL toggle;
 @end
 
 @implementation PlayerCheck
 - (void)webView:(WKWebView *)view didFinishNavigation:(WKNavigation *)navigation {
+    if (self.article || self.toggle) {
+        NSString *test = self.toggle ?
+            @"const panel=document.getElementById('articlePanel'), button=document.getElementById('articleOption');"
+             "const wait=()=>new Promise(r=>setTimeout(r,30));"
+             "await wait();"
+             "if(panel.hidden || document.getElementById('site').textContent!=='publisher.test')return false;"
+             "button.click();await wait();"
+             "if(button.getAttribute('aria-checked')!=='false'||!settings['articleOff:publisher.test']"
+             "||document.getElementById('reload').hidden) return false;"
+             "button.click();await wait();"
+             "return button.getAttribute('aria-checked')==='true'&&Object.keys(settings).length===0;"
+        :
+            @"const visible=e=>e && e.isConnected && getComputedStyle(e).visibility!=='hidden' && e.getClientRects().length>0;"
+             "const wait=()=>new Promise(r=>setTimeout(r,35));"
+             "const modal=document.getElementById('offer');"
+             "if(!modal||!visible(document.querySelector('article')))return false;"
+             "for(let n=0;n<40&&visible(modal);n++){await wait(); if(off&&n===5)break;}"
+             "if(window.settingKey!=='articleOff:publisher.test'||window.site!=='publisher.test')return false;"
+             "if(off)return visible(modal)&&getComputedStyle(document.body).overflowY==='hidden';"
+             "if(visible(modal)||getComputedStyle(document.body).overflowY==='hidden')return false;"
+             "const signIn=document.createElement('div');"
+             "signIn.setAttribute('role','dialog');signIn.setAttribute('aria-modal','true');"
+             "signIn.style.cssText='position:fixed;inset:0';"
+             "signIn.innerHTML='<h2>Sign in</h2><input type=password>';"
+             "document.body.append(signIn);await wait();await wait();"
+             "return visible(signIn)&&visible(document.querySelector('article'));";
+        [view callAsyncJavaScript:test arguments:@{@"off":@(self.off)} inFrame:nil
+            inContentWorld:WKContentWorld.defaultClientWorld completionHandler:^(id result,NSError *error) {
+                if (error || ![result isEqual:@YES]) {
+                    NSLog(@"Article check failed (off=%d, toolbar=%d): %@",self.off,self.toggle,error);
+                    exit(2);
+                }
+                puts(self.toggle ? "PASS WebKit toolbar opt-out and restore." :
+                     self.off ? "PASS WebKit article site opt-out." :
+                     "PASS WebKit article overlay, scroll restoration and unaffected login.");
+                exit(0);
+            }];
+        return;
+    }
     if (self.streaming) {
         [view evaluateJavaScript:@"window.firstRead === false && window.hasAdBlocker === 'changed'"
             completionHandler:^(id result,NSError *error) {
@@ -75,7 +117,10 @@
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         BOOL streaming = argc==3 && strcmp(argv[2],"--streaming")==0;
-        if (argc != 2 && !streaming) return 1;
+        BOOL off = argc==3 && strcmp(argv[2],"--article-off")==0;
+        BOOL article = off || (argc==3 && strcmp(argv[2],"--article")==0);
+        BOOL toggle = argc==3 && strcmp(argv[2],"--article-toggle")==0;
+        if (argc != 2 && !streaming && !article && !toggle) return 1;
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyProhibited];
         WKWebViewConfiguration *config = [WKWebViewConfiguration new];
         config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
@@ -84,7 +129,7 @@ int main(int argc, const char *argv[]) {
         NSDictionary *manifest = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         for (NSDictionary *script in manifest[@"content_scripts"]) {
           for (NSString *name in script[@"js"]) {
-            if ([name hasPrefix:@"playback"] != streaming) continue;
+            if (toggle || [name hasPrefix:@"playback"] != streaming || [name hasPrefix:@"articles"] != article) continue;
             NSString *file = [path stringByAppendingPathComponent:name];
             NSString *source = [NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:nil];
             if (!source) return 1;
@@ -99,6 +144,16 @@ int main(int argc, const char *argv[]) {
                      "{runtime:{sendMessage:async m=>{window.validRequest=m.kind==='playerActive'"
                      "&&Object.keys(m).length===1;return {ok:true};}}});",source];
             }
+            if (article) {
+                wrapped = source;
+                if ([name isEqual:@"articles-safari.js"]) {
+                    wrapped = [NSString stringWithFormat:
+                        @"globalThis.browser={runtime:{id:'test',onMessage:{addListener:fn=>"
+                         "fn({kind:'articleSite'},{id:'test'},v=>window.site=v.site)}},"
+                         "storage:{local:{get:async key=>{window.settingKey=key;return {[key]:%@};}}}};\n%@",
+                         off ? @"true" : @"false",source];
+                }
+            }
             if ([name isEqual:@"sponsor-player.js"]) {
                 wrapped = [@"globalThis.browser={storage:{local:{get:async()=>({sponsorMode:'on'})},"
                            "onChanged:{addListener(){}}},runtime:{sendMessage:async m=>"
@@ -110,15 +165,45 @@ int main(int argc, const char *argv[]) {
                 WKContentWorld.pageWorld : WKContentWorld.defaultClientWorld;
             [config.userContentController addUserScript:[[WKUserScript alloc]
                 initWithSource:wrapped injectionTime:WKUserScriptInjectionTimeAtDocumentStart
-                forMainFrameOnly:NO inContentWorld:world]];
+                forMainFrameOnly:![script[@"all_frames"] boolValue] inContentWorld:world]];
           }
+        }
+        if (toggle) {
+            NSString *source = [NSString stringWithContentsOfFile:[path stringByAppendingPathComponent:@"articles-toggle.js"]
+                                                           encoding:NSUTF8StringEncoding error:nil];
+            if (!source) return 1;
+            NSString *wrapped = [@"globalThis.settings={};globalThis.browser={"
+                                 "tabs:{query:async()=>[{id:1}],sendMessage:async()=>({site:'publisher.test'})},"
+                                 "storage:{local:{get:async()=>settings,set:async values=>Object.assign(settings,values),"
+                                 "remove:async key=>delete settings[key]}}};\n" stringByAppendingString:source];
+            [config.userContentController addUserScript:[[WKUserScript alloc]
+                initWithSource:wrapped injectionTime:WKUserScriptInjectionTimeAtDocumentEnd
+                forMainFrameOnly:YES inContentWorld:WKContentWorld.defaultClientWorld]];
         }
         __attribute__((objc_precise_lifetime)) PlayerCheck *delegate = [PlayerCheck new];
         __attribute__((objc_precise_lifetime)) WKWebView *view = [[WKWebView alloc]
             initWithFrame:NSMakeRect(0, 0, 480, 320) configuration:config];
         delegate.streaming = streaming;
+        delegate.article = article;
+        delegate.off = off;
+        delegate.toggle = toggle;
         view.navigationDelegate = delegate;
-        if (streaming) {
+        if (article) {
+            NSMutableString *html = [NSMutableString stringWithString:
+              @"<!doctype html><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'\">"
+               "<meta property='og:type' content='article'><body style='overflow:hidden'><article><h1>Test article</h1>"];
+            for (int i=0;i<18;i++) [html appendFormat:
+               @"<p>Test paragraph %d. This text is rendered with the initial page so the reader can scroll normally when the subscription popup is closed.</p>", i];
+            [html appendString:@"</article><div id='offer' class='subscription-modal' role='dialog' aria-modal='true' "
+                                "style='position:fixed;inset:0;background:white;z-index:1000'>"
+                                "<h2>Subscribe to continue reading</h2><button aria-label='Close'>Close</button></div>"];
+            [view loadHTMLString:html baseURL:[NSURL URLWithString:@"https://publisher.test/article"]];
+        } else if (toggle) {
+            NSString *html = [NSString stringWithContentsOfFile:[path stringByAppendingPathComponent:@"sponsor.html"]
+                                                      encoding:NSUTF8StringEncoding error:nil];
+            [view loadHTMLString:[html stringByReplacingOccurrencesOfString:@"<head>" withString:
+                @"<head><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'\">"] baseURL:nil];
+        } else if (streaming) {
             [view loadHTMLString:@"<!doctype html><script>window.hasAdBlocker=true;window.firstRead=window.hasAdBlocker;"
                                   "window.hasAdBlocker='changed';</script>" baseURL:nil];
         } else

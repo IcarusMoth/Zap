@@ -4,14 +4,14 @@ import plistlib
 import sys
 
 root = Path(sys.argv[1]) / 'Contents'
-version = '0.7.4'
+version = '0.7.5'
 base = 'personal.zap.safari'
 
 def bundle(name, executable, suffix='', point='', handler='', description=''):
     directory = root / 'PlugIns' / (executable + '.appex') / 'Contents' if suffix else root
     for subdir in ('MacOS', 'Resources'):
         (directory / subdir).mkdir(parents=True, exist_ok=True)
-    plist = dict(CFBundleInfoDictionaryVersion='6.0', CFBundleVersion='74',
+    plist = dict(CFBundleInfoDictionaryVersion='6.0', CFBundleVersion='75',
                  CFBundleShortVersionString=version, CFBundleName=name,
                  CFBundleDisplayName=name, CFBundleDevelopmentRegion='en',
                  CFBundleSupportedPlatforms=['MacOSX'], LSMinimumSystemVersion='14.8.9',
@@ -29,7 +29,7 @@ def bundle(name, executable, suffix='', point='', handler='', description=''):
 bundle('Zap for Safari', 'ZapSafari')
 bundle('Zap for Safari', 'ZapRules', '.rules', 'content-blocker', 'ZapBlockerHandler',
        'Block known ad requests and hide common ad slots in Safari.')
-description = 'Filter YouTube ads, optionally skip sponsored segments, and support playback on compatible streaming sites.'
+description = 'Hide subscription popups on articles, filter YouTube ads, optionally skip sponsored segments and support streaming playback.'
 resources = bundle('Zap for YouTube', 'ZapYouTube', '.youtube', 'web-extension',
                    'ZapYouTubeHandler', description)
 matches = ['https://' + host + '/*' for host in (
@@ -52,7 +52,11 @@ manifest = dict(manifest_version=3, name='Zap for YouTube', version=version,
                                            (['youtube-player.js','sponsor-player.js'], 'ISOLATED')]] + [
                     dict(matches=playback, js=[script], run_at='document_start',
                          all_frames=False, world=world)
-                    for script, world in [('playback.js', 'MAIN'), ('playback-session.js', 'ISOLATED')]])
+                    for script, world in [('playback.js', 'MAIN'), ('playback-session.js', 'ISOLATED')]] + [
+                    dict(matches=['http://*/*', 'https://*/*'],
+                         exclude_matches=['https://sponsor.ajay.app/*'],
+                         js=['articles.js', 'articles-safari.js'], run_at='document_start',
+                         all_frames=False, world='ISOLATED')])
 (resources/'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
 Path('.build/sandbox.plist').write_bytes(plistlib.dumps({'com.apple.security.app-sandbox':True}))
 Path('.build/youtube.plist').write_bytes(plistlib.dumps({

@@ -1,8 +1,8 @@
-# Zap 0.7.4
+# Zap 0.7.5
 
 Zap blocks ad requests in desktop apps and browsers. It includes Live DNS, manual element selection, browser filtering and optional YouTube sponsorship skipping.
 
-[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.4/Zap-0.7.4-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.4/Zap-0.7.4-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
+[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.5/Zap-0.7.5-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.5/Zap-0.7.5-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
 
 Both installers include the desktop app and add-ons for Chrome, Edge and Firefox Developer Edition. The Mac package also includes Zap for Safari. Neither installer has a commercial platform signature. The Mac desktop app uses a dedicated self-signed Zap certificate. It has no Apple notarization. Enable protection and grant browser permissions after installation.
 
@@ -28,6 +28,10 @@ Install 0.7.0 or later once. Earlier versions cannot fetch updates. Use **Update
 - **Privacy** — GitHub receives ordinary HTTPS requests for public release files, including the connecting IP address. Zap sends no browsing history, detected hosts, user rules, account name or installation ID to GitHub. Daily filter refreshes use public upstream lists.
 
 See [update verification and release instructions](tools/updates/README.md).
+
+## Article popups
+
+Zap hides recognized subscription popups over articles already loaded in Chrome, Edge, Firefox Developer Edition and Safari. It restores scrolling when a prompt locks the page. Content withheld by the publisher stays unavailable. To turn this feature off on a site, open Zap in the browser toolbar, turn off **Hide subscription popups** and reload. In Safari, use [Zap for YouTube](safari/README.md#article-popups) and grant website access on article sites.
 
 ## Streaming compatibility
 

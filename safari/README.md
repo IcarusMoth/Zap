@@ -3,7 +3,7 @@
 The [Mac installer](https://github.com/IcarusMoth/Zap/releases/latest) contains a locally signed universal app with two independent extensions. The minimum target is macOS 14.8.9. Use Safari 18 or later for the YouTube player filter.
 
 * **Zap for Safari** blocks requests and hides ad slots using Safari’s built-in content blocker.
-* **Zap for YouTube** filters player ad instructions on six YouTube hosts, including embedded players. It also supports playback on compatible streaming sites opened in their own tabs.
+* **Zap for YouTube** hides subscription popups on article sites you allow, filters player ads on six YouTube hosts and supports playback on compatible streaming sites.
 
 Neither extension records browsing history or captures the screen. The YouTube extension uses a nonpersistent background script for optional sponsor lookups.
 
@@ -13,7 +13,7 @@ Neither extension records browsing history or captures the screen. The YouTube e
 2. In Safari, open **Settings → Advanced** and turn on **Show features for web developers** if needed.
 3. Safari normally ignores extensions without an Apple development signature. To test this local build, use **Settings → Developer → Allow unsigned extensions** only if you accept this Safari-wide developer setting. It permits other unsigned extensions for this session too. [Apple says the setting resets when you quit Safari](https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension). This build does not require a paid account.
 4. Under **Settings → Extensions**, enable **Zap for Safari** and **Zap for YouTube** in the desired profiles. Upgrades from the previous content blocker require enabling the new YouTube extension separately.
-5. Allow **Zap for YouTube** on the listed sites you use, then reload any open videos. Its scripts need access before the player starts. The app displays each extension’s enabled state. Website access and profile settings are managed separately in Safari.
+5. Allow **Zap for YouTube** on your article and video sites, then reload open tabs. Safari manages website access separately from each extension’s enabled state.
 6. After rule updates, use **Reload rules** in the app. To disable a layer, switch off that extension in Safari and reload the affected tabs. System-wide DNS filtering stays independent.
 7. Set **Paid sponsorships** and **Creator promotions** in Zap’s desktop **YouTube skips** section. Open **Zap for YouTube** in Safari and choose **Allow SponsorBlock** if prompted. Labeled chapters work locally. [Coverage and privacy](../browser/Sponsors.md).
 
@@ -23,7 +23,13 @@ If only **Zap for Safari** appears after enabling unsigned extensions, reopen th
 /usr/bin/pluginkit -a "$HOME/Applications/Zap for Safari.app/Contents/PlugIns/ZapYouTube.appex"
 ```
 
-Choose **Zap for YouTube → Edit Websites…**. Set the listed sites you use to **Allow** so the filter can start before the player. Safari may group the addresses with and without `www` together.
+## Article popups
+
+In **Safari → Settings → Extensions → Zap for YouTube → Edit Websites…**, set article sites to **Allow**. Safari can also [grant website access](https://developer.apple.com/documentation/safariservices/managing-safari-web-extension-permissions) from the toolbar when a page is open. To cover new sites automatically, choose **Allow** for other websites if you want Zap to run on them. This grants the web extension access to page content. Reload existing tabs after changing permissions.
+
+Zap starts checking for subscription overlays at the beginning of each permitted top-level HTTP or HTTPS page. It works on article text already available in the page and restores scrolling when a matching popup locks the page. A publisher can withhold part or all of an article. Zap cannot supply missing text.
+
+To display a subscription offer again, open **Zap for YouTube** in Safari’s toolbar, switch **Hide subscription popups** off and reload the tab. This saves an exception for the exact hostname in Safari’s extension storage. Turning it on again removes the exception. No article text or page address is sent to a server by the article filter.
 
 ## YouTube playback
 
@@ -37,7 +43,7 @@ If system filtering prevents playback, enable **Streaming compatibility** in Zap
 
 ## Coverage and verification
 
-[Safari’s declarative content blocker](https://developer.apple.com/documentation/safariservices/creating-a-content-blocker) is separate from Chrome and Firefox’s interactive picker. Version 0.7.4 contains 65,410 static rules.
+[Safari’s declarative content blocker](https://developer.apple.com/documentation/safariservices/creating-a-content-blocker) is separate from Chrome and Firefox’s interactive picker. Version 0.7.5 contains 65,410 static rules.
 
 * 13,332 exact ad hosts use the shared expanded pack.
 * 51,699 third-party domain filters cover listed hosts and their subdomains.
@@ -54,7 +60,7 @@ The content blocker adds exact HTTP, HTTPS and WebSocket request rules. Active e
 
 Run `safari/build.sh` on an Apple Silicon Mac with Xcode and Python 3. It checks the offline rule snapshots, compiles the host and both extensions, verifies all three signatures, tests exact host matching and expiry, checks the item provider and compiles the full pack with sample host rules in WebKit. Synthetic hosts stay out of the ZIP. Run `python3 -B safari/verify.py` after changes to confirm the ZIP has the expected extension identifiers, script worlds, entitlements, host permissions and current browser scripts. The build uses Xcode 16.2 when present. Code signing is local. The build requires no Apple ID, keychain edits, installation or Safari preference changes.
 
-Run `CHECK_PLAYER=1 safari/build.sh` to add a disposable WKWebView test. An in-memory page with no network resources checks initial player data, JSON filtering, unrelated JSON, hiding, muting and restoration in separate WebKit worlds. This test requires permission to launch WebKit subprocesses. The build and offline tests passed on macOS 14.8.9. Live Safari registration, website access and real ad delivery require separate checks.
+Run `CHECK_PLAYER=1 safari/build.sh` to add disposable WKWebView tests. In-memory pages with no network resources check player filtering and restoration, article overlay dismissal, scrolling, sign-in dialogs, site exceptions and the toolbar switch in separate WebKit worlds. The tests require permission to launch WebKit subprocesses. Live Safari registration, website access and real ad delivery require separate checks.
 
 The Xcode 16.2 converter can warn about the manifest’s `world` field. [WebKit reads both MAIN and ISOLATED](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/Extensions/WebExtension.cpp#L1550-L1557). [Mozilla’s compatibility data](https://github.com/mdn/browser-compat-data/blob/main/webextensions/manifest/content_scripts.json#L274-L289) lists support starting with Safari 18. The attribution and licensing terms in [NOTICE.txt](../shared/NOTICE.txt) are also included in the app and content blocker resources.
 
