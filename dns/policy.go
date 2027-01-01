@@ -26,7 +26,7 @@ var badPolicy = errors.New("invalid local policy file")
 // Every input is a bounded local file of hostnames. Missing files represent
 // an empty list. Reject symlinks, non-regular files and malformed snapshots.
 func visitLines(path string, visit func(string) error) error {
-	in, err := openPolicySnapshot(path)
+	in, err := policyRead(path, openPolicySnapshot)
 	if err != nil || in == nil {
 		return err
 	}
@@ -180,7 +180,7 @@ func (f *filter) reloadPolicy(force bool) error {
 	var stamps [3]os.FileInfo
 	changed := f.refreshPack(localUpdates(dir)) || force
 	for i, name := range [...]string{"exceptions.txt", "shared-hosts.txt", "desktop-hosts.txt"} {
-		info, err := os.Lstat(filepath.Join(dir, name))
+		info, err := policyRead(filepath.Join(dir, name), os.Lstat)
 		if err != nil && !os.IsNotExist(err) {
 			return err
 		}

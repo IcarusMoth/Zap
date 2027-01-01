@@ -21,6 +21,18 @@ func replaceSnapshot(tmp, path string) error {
 	}
 }
 
+// Atomic replacement can briefly deny read sharing. Retry the entire
+// snapshot check before scanning any rows, with at most 127 ms of backoff.
+func policyRead[T any](path string, read func(string) (T, error)) (T, error) {
+	for delay := time.Millisecond; ; delay *= 2 {
+		value, err := read(path)
+		if err == nil || delay > 64*time.Millisecond || !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+			return value, err
+		}
+		time.Sleep(delay)
+	}
+}
+
 func lockBridge(path string) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600)
 	if err != nil {

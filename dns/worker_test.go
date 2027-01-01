@@ -1,14 +1,17 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -20,9 +23,27 @@ func testPair(t *testing.T, handler dns.Handler) string {
 	return testPairOn(t, handler, false)
 }
 
+// Port 0 gives us a free UDP port, but its TCP counterpart (or the
+// other address family) can already be in use or reserved by Windows.
+// Retry only ephemeral test listeners, never a requested production port.
+func retryTestPort(err error) bool {
+	var op *net.OpError
+	if !errors.As(err, &op) || op.Op != "listen" {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		// Winsock reports WSAEACCES or WSAEADDRINUSE, not POSIX errno.
+		return errors.Is(err, syscall.Errno(10013)) || errors.Is(err, syscall.Errno(10048))
+	}
+	return errors.Is(err, syscall.EADDRINUSE)
+}
+
 func testPairOn(t *testing.T, handler dns.Handler, ipv6 bool) string {
 	t.Helper()
 	u, s, e := loopbackPair(0, nil, ipv6)
+	for i := 1; i < 8 && retryTestPort(e); i++ {
+		u, s, e = loopbackPair(0, nil, ipv6)
+	}
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -207,6 +228,9 @@ func TestDualStackWorker(t *testing.T) {
 	v4, v6 := upstream(false), upstream(true)
 	p := &proxy{filter: f, upstream: []string{v4, v6}, upstream6: []string{v6, v4}, slots: make(chan struct{}, 8)}
 	l, err := startListeners(0, p, true)
+	for i := 1; i < 8 && retryTestPort(err); i++ {
+		l, err = startListeners(0, p, true)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
