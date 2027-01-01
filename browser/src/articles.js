@@ -18,6 +18,8 @@
   const reading = /(?:continue|keep|finish|start) reading|(?:read|access|unlock) (?:the rest of )?(?:the |this |more |full )?(?:full )?(?:article|story|report|post)|article limit|free articles?|unlimited (?:digital |online )?access|subscribe (?:today|now|to read)|subscriber[s -]+only|suscr[ií]bete|seguir leyendo|continuer (?:à|la) li|abonnez[- ]vous|weiterlesen|abonnieren|assine para|assinar para|abbonati|abonneer/i;
   const hint = /pay[-_]?wall|subscri|metered|regwall|revenue|modal|dialog|gateway|overlay|popup|backdrop|scrim|(?:membership|conversion|access)-wall|reader-offer|piano-offer|poool|pelcro|zephr/i;
   const lock = /^(hidden|clip)$/;
+  const wallLabel = /pay[-_ ]?wall|(?:subscription|subscribe|meter(?:ed)?)[-_ ]?(?:wall|gate)|(?:membership|conversion|access)[-_ ]?wall/i;
+  const barrier = /(?:subscribe|subscription required|subscribers? only|article limit|unlock)\b.{0,65}\b(?:read|reading|access|continue|article|story)|(?:continue|keep|finish) reading.{0,65}\bsubscri|(?:only|exclusively) (?:available )?(?:to|for) subscribers/i;
   let started = false, controls;
 
   function label(el) {
@@ -129,6 +131,15 @@
         panel=n;
         break;
       }
+      // An explicit in-flow gate can block the continuation of a story
+      // below the fold. A normal inline subscription link isn't a gate.
+      if ((p==='static' || p==='relative' || p==='sticky') && !n.matches(dialogs) &&
+          (wallLabel.test(label(n)) || n.matches('[data-paywall],[data-subscription-wall]')) &&
+          !n.closest('aside') && !n.querySelector(articles) && n.getClientRects().length &&
+          getComputedStyle(n).visibility==='visible' && barrier.test(copy(n))) {
+        panel=n;
+        break;
+      }
       if (p === 'fixed' || n.matches('dialog[open],:popover-open') ||
           (p === 'absolute' && n.matches(candidates) && (n.matches(dialogs) || strong.test(label(n))))) {
         if (!visible(n)) {
@@ -160,9 +171,23 @@
     return panel;
   }
 
+  // Some subscription walls also offer an email option. When the wall is
+  // explicit and a separate subscription link is present, offer reading
+  // without ever hiding the form or reading an input value.
+  function mixedWall(el) {
+    if (!el.matches(dialogs) || !wallLabel.test(label(el)) || !visible(el) ||
+        el.contains(document.activeElement) || !el.querySelector(subscribeLink) ||
+        !el.querySelector('input[type=email]') ||
+        el.querySelector('form,iframe,input:not([type=email]):not([type=hidden]),textarea,select,[data-checkout]')) return false;
+    const text=copy(el);
+    return offer.test(text) && reading.test(text) &&
+      !/cookie|consent|privacy choices|checkout|billing|payment|newsletter|captcha|password|preferences|manage subscription/i.test(label(el)+' '+text) &&
+      !/^(sign in|log in|register|create (?:an? |your )?account)/i.test(el.querySelector('h1,h2,h3')?.textContent.trim() || '');
+  }
+
   // One text-only copy for this document. Never parse scripts, structured
   // metadata or hidden markup, and never put page content in extension storage.
-  function articleReader(onReturn, canAutoOpen) {
+  function articleReader(onReturn, canAutoOpen, hasWall) {
     const skip = 'aside,nav,footer,form,dialog,template,[role=dialog],[role=feed],[aria-modal=true],' +
       '[contenteditable]:not([contenteditable=false]),[hidden],[inert],[aria-hidden=true],' +
       '[data-ad-slot],[data-ad-unit],[data-paywall],[data-subscription-wall],.comments,[role=comment]';
@@ -205,9 +230,9 @@
       // Keep only rendered reading blocks, never a detached publisher subtree.
       // Prefer the longer version across progressive rendering of the same story.
       const paragraphs=root.getElementsByTagName('p');
-      if (paragraphs.length<4 || paragraphs.length>3000 || saved && paragraphs.length<=saved.total) return;
+      if (paragraphs.length<2 || paragraphs.length>3000 || saved && paragraphs.length<=saved.total) return;
       const blocks=[], sample=[];
-      let heading;
+      let heading, last;
       let count=0, size=0;
       for (const el of root.querySelectorAll('h1,h2,h3,h4,p,li,blockquote')) {
         if (el.matches('li,blockquote') && el.querySelector('p,li,blockquote') ||
@@ -223,23 +248,31 @@
         if (!heading && el.localName==='h1') heading=text;
         if (el.localName==='p' && text.length>=35) {
           count++;
+          last=el;
           if (sample.length<5) sample.push(text.slice(0,100));
         }
       }
-      if (count<4 || size<500 || saved && count<=saved.count) return;
+      if (count<2 || size<280 || saved && count<=saved.count) return;
+      heading ||= root.closest('article,main,[role=main]')?.querySelector('h1')?.innerText?.trim();
       saved={blocks,count,sample,total:paragraphs.length,heading};
+      saved.last=new WeakRef(last);
       source=new WeakRef(root);
     }
     function schedule() {
       if (dismissed || reader || frame || document.hidden) return;
       frame=requestAnimationFrame(()=>{
         frame=0;
-        if (!document.hidden && !reader && !dismissed) collect(story());
+        if (document.hidden || reader || dismissed) return;
+        collect(story());
+        // A wall may already have been hidden at document start, before a
+        // usable body existed or while the publisher kept its shell inert.
+        const wall=saved && hasWall();
+        if (wall) openForWall(wall);
       });
     }
     function matchesSaved(root) {
       if (!saved || reader || dismissed || !root?.isConnected) return false;
-      const heading=root.querySelector('h1')?.innerText?.trim();
+      const heading=(root.querySelector('h1') || root.closest('article,main,[role=main]')?.querySelector('h1'))?.innerText?.trim();
       if (heading && saved.heading) return heading===saved.heading;
       const remaining=root.getElementsByTagName('p');
       for (let i=0; i<Math.min(24,remaining.length); i++) {
@@ -251,34 +284,62 @@
       const origin=source?.deref();
       if (origin?.isConnected) return matchesSaved(origin) ? origin : null;
       if (!saved || reader || dismissed) return null;
-      return story(matchesSaved);
+      const replacement=story(matchesSaved);
+      return matchesSaved(replacement) ? replacement : null;
     }
-    function shortened(root, silent) {
-      if (!matchesSaved(root)) return false;
-      const remaining=root.getElementsByTagName('p');
-      let count=0;
-      const limit=saved.count*(silent ? .4 : .8);
-      for (const el of remaining) {
-        if (el.closest('aside,header,nav,footer,form,dialog,[role=dialog],[hidden]') ||
-            !el.getClientRects().length || el.innerText?.trim().length<35) continue;
-        if (++count>limit) return false;
+    function clipped(el, root) {
+      const end=el.getBoundingClientRect().bottom;
+      for (let n=el;n && n!==document.body;n=n.parentElement) {
+        const style=getComputedStyle(n);
+        if (style.filter.includes('blur(') ||
+            lock.test(style.overflowY) && n.scrollHeight>n.clientHeight+8 &&
+            (n===el || end>n.getBoundingClientRect().bottom+8)) return true;
+        if (n===root) break;
       }
-      return saved.count-count >= (silent ? 5 : 2);
+      return false;
     }
-    // A publisher can replace a story without mounting a dialog. Confirm a
-    // large loss after the page settles so ordinary reflow doesn't open a reader.
-    function checkRemoval(target) {
+    function shortened(root) {
+      if (!root) return false;
+      // Compare the story itself. An inserted offer or related-story card
+      // can replace a paragraph without changing the DOM paragraph count.
+      const previous=saved.blocks.filter(([tag,t])=>tag==='p' && t.length>=35);
+      const retained=saved.last.deref();
+      const last=previous.at(-1)[1];
+      // Most mutations affect ads or navigation, not the end of the story.
+      if (retained && root.contains(retained) && rendered(retained) && retained.innerText?.trim()===last)
+        return clipped(retained,root);
+      let next=0, seen=0, tail=0, truncated=false;
+      for (const el of root.getElementsByTagName('p')) {
+        if (el.closest('header') || !rendered(el)) continue;
+        const text=el.innerText?.trim();
+        if (!text || text.length<35) continue;
+        seen++;
+        if (text===last) tail++;
+        if (text===previous[next][1] && ++next===previous.length) return clipped(el,root);
+        if (text.length<last.length && last.startsWith(text.replace(/(?:…|\.{3})$/, '').trimEnd())) truncated=true;
+      }
+      // A persistent loss of the end counts even for a one-paragraph cut.
+      // Ordinary copy edits or a new story with the same headline do not.
+      return !seen || next>0 && (truncated || (seen<previous.length || !retained?.isConnected) &&
+        tail<previous.filter(([,t])=>t===last).length);
+    }
+    function checkRemoval(target, style=false) {
       if (check || !saved || reader || dismissed) return;
       const origin=source?.deref();
-      if (origin?.isConnected && (!origin.contains(target) ||
-          origin.getElementsByTagName('p').length>saved.count*.4)) return;
+      if (style && origin?.isConnected && !target.contains(saved.last.deref() || null)) return;
+      if (target && origin?.isConnected && !origin.contains(target) &&
+          (target===document.body || target===document.documentElement || !target.contains(origin))) return;
       check=setTimeout(()=>{
         check=null;
-        if (!document.hidden && canAutoOpen() && shortened(currentRoot(),true)) show();
+        if (document.hidden || !saved || dismissed || reader) return;
+        const wall=hasWall();
+        if (!canAutoOpen(wall)) return;
+        const current=currentRoot();
+        if (current && (wall || shortened(current))) show();
       },450);
     }
-    function showIfShortened(root) {
-      return shortened(root,false) && show();
+    function openForWall(panel) {
+      return !!saved && !document.hidden && canAutoOpen(panel) && !!currentRoot() && show();
     }
     function show() {
       if (!saved || reader || dismissed) return false;
@@ -339,9 +400,9 @@
       catch { close(); return false; }
     }
     function available() {
-      return !!saved && matchesSaved(currentRoot());
+      return !!saved && !!currentRoot();
     }
-    return {schedule,matchesSaved,showIfShortened,checkRemoval,available,show,discard,close,
+    return {schedule,matchesSaved,openForWall,checkRemoval,available,show,discard,close,
       owns:el=>el===reader,open:()=>reader?.open && reader.isConnected};
   }
 
@@ -350,25 +411,30 @@
     started = true;
     const hidden = new Map(), fixed = new Map(), pending = new Set();
     const route = () => location.pathname+location.search;
-    let root, page = route(), intentional = 0;
+    let root, page = route(), intentional = 0, currentWall, oldWall, readOnlyWall;
     const inert=new Set();
-    const reader=articleReader(()=>scan([document]),()=>page===route() &&
-      performance.now()>=intentional && !blockingDialog() &&
-      !document.activeElement?.matches('input,textarea,select,[contenteditable=true]'));
+    const active = () => [...hidden.keys()].find(el => el.isConnected && hidden.get(el).panel);
+    function pendingWall() {
+      const panel=readOnlyWall?.deref();
+      return panel?.isConnected && mixedWall(panel) ? panel : active();
+    }
+    const reader=articleReader(()=>scan([document]),panel=>page===route() &&
+      performance.now()>=intentional && !blockingDialog(panel) &&
+      !document.activeElement?.matches('input:not([type=radio]),textarea,select,[contenteditable=true]'),pendingWall);
     controls={
       available:()=>page===route() && reader.available(),
       openReader:()=>page===route() && reader.available() && reader.show()
     };
-    const active = () => [...hidden.keys()].some(el => el.isConnected && hidden.get(el).panel);
     function blockingDialog(panel) {
       for (const other of document.querySelectorAll(dialogs+',[role=alertdialog]')) {
         if (reader.owns(other) || other===panel || panel?.contains(other) || hidden.has(other) || !visible(other)) continue;
         // Small non-modal privacy notices sometimes use role=dialog. Leave
         // them in place and never respond to them on the reader's behalf.
-        if (other.matches('[role=dialog]:not([aria-modal=true]):not(dialog)') &&
-            /privacy|cookie|consent|onetrust/i.test(label(other)) &&
+        if (other.matches('[role=dialog]:not(dialog)') &&
+            /privacy|cookie|consent|onetrust/i.test(label(other)+' '+copy(other).slice(0,160)) &&
             other.getBoundingClientRect().height<innerHeight*.45 &&
-            !other.querySelector('form,input,textarea,select')) continue;
+            !other.querySelector('form,input,textarea,select,iframe,[contenteditable=true]') &&
+            !other.contains(document.activeElement)) continue;
         return true;
       }
       return false;
@@ -392,7 +458,13 @@
       fixed.clear();
     }
     function reset() {
-      if (page!==route()) reader.discard();
+      if (page!==route()) {
+        // Client-side navigation can leave the previous offer in the DOM
+        // while swapping the story. Don't reopen on that stale offer.
+        oldWall=currentWall;
+        currentWall=readOnlyWall=null;
+        reader.discard();
+      }
       else reader.close();
       for (const [el, record] of hidden) restore(el,record.styles);
       hidden.clear();
@@ -488,19 +560,27 @@
       }
       for (const el of found) {
         if (hidden.has(el) && !el.getClientRects().length) continue;
+        if (el!==oldWall?.deref() && !el.contains(root) && mixedWall(el)) {
+          readOnlyWall=currentWall=new WeakRef(el);
+          if (reader.openForWall(el)) return;
+          reader.schedule();
+          continue;
+        }
         const panel = overlay(el,root);
-        if (!panel) continue;
-        // When a preview has replaced the article, leave the publisher's
-        // layout alone while reading. Changing both UIs can repeatedly
-        // remount the offer and reset the reader's scroll position.
-        if (!blockingDialog(panel) && reader.showIfShortened(root)) return;
+        if (!panel || panel===oldWall?.deref()) continue;
+        currentWall=new WeakRef(panel);
+        // A confirmed blocking offer is sufficient even if the story
+        // underneath hasn't changed. Leave that layout alone while reading.
+        if (reader.openForWall(panel)) return;
         hide(panel,true);
+        reader.schedule();
         // Only consider a sibling backdrop associated with this popup.
         if (panel.parentElement) for (const e of panel.parentElement.children) {
           if (e !== panel && e.matches(shade)) backdrops.add(e);
         }
       }
       if (!active()) return;
+      if (reader.openForWall()) return;
       for (const other of document.querySelectorAll(dialogs+',[role=alertdialog]'))
         if (!reader.owns(other) && !hidden.has(other) && visible(other)) {
           reader.close();
@@ -512,7 +592,6 @@
         if ([...hidden].some(([n,r]) => r.panel && n.parentElement === el.parentElement)) hide(el,false);
       }
       unlock(true);
-      reader.showIfShortened(root);
     }
 
     // A user following a subscription or account control should still get the site's own UI.
@@ -532,7 +611,7 @@
     function watchArticle() {
       if (watching) return;
       watching = true;
-      observer.observe(document,{subtree:true,childList:true,attributes:true,
+      observer.observe(document,{subtree:true,childList:true,characterData:true,attributes:true,
         attributeFilter:['aria-modal','aria-hidden','inert','role','open','hidden','class','id','style','title','data-testid','data-component','data-paywall','data-subscription-wall']});
       scan([document]);
       reader.schedule();
@@ -552,7 +631,13 @@
       let locks = false, retry = false, growing = false, frozen = false;
       for (const rec of records) {
         const el = rec.target;
-        if (rec.type === 'attributes') {
+        if (rec.type==='characterData') {
+          if (el.parentElement?.closest('p')) reader.checkRemoval(el);
+          const panel=el.parentElement?.closest(candidates);
+          if (panel) nodes.add(panel);
+        } else if (rec.type === 'attributes') {
+          if (el.matches(dialogs+',dialog,[role=alertdialog]')) reader.checkRemoval();
+          else reader.checkRemoval(el,true);
           if (el === document.body || el === document.documentElement || root && el.contains(root)) {
             locks = true;
             if (rec.attributeName==='inert' && el.inert && !hidden.size) frozen=true;
@@ -564,6 +649,10 @@
               el.hasAttribute('data-paywall') || el.hasAttribute('data-subscription-wall')) nodes.add(el);
         } else {
           if (rec.removedNodes.length) reader.checkRemoval(el);
+          for (const n of rec.removedNodes) {
+            if (n.nodeType===1 && (n.matches(dialogs+',[role=alertdialog]') || n.querySelector(dialogs+',[role=alertdialog]')))
+              reader.checkRemoval();
+          }
           if (rec.removedNodes.length && hidden.size && root?.contains(el)) retry=true;
           if (hidden.size && rec.removedNodes.length && (!active() || !root?.isConnected ||
               [...rec.removedNodes].some(n=>n.nodeType===1 && n.matches(dialogs+',[role=alertdialog]')))) retry=true;
@@ -590,7 +679,7 @@
       if (frozen) for (const el of document.querySelectorAll(dialogs)) nodes.add(el);
       if (nodes.size || retry || page!==route()) scan(nodes);
       else if (locks) unlock();
-      if (growing && !hidden.size) reader.schedule();
+      if (growing) reader.schedule();
     });
     observer.observe(document,{subtree:true,childList:true});
     const initial = () => {
@@ -609,7 +698,9 @@
     document.addEventListener('animationend',onReveal,true);
     window.addEventListener('pageshow',e => { if (e.persisted) initial(); });
     window.addEventListener('pagehide',reader.discard);
-    document.addEventListener('visibilitychange',()=>{ if (watching && !document.hidden) reader.schedule(); });
+    document.addEventListener('visibilitychange',()=>{
+      if (watching && !document.hidden) { scan([document]); reader.checkRemoval(); reader.schedule(); }
+    });
     window.addEventListener('popstate',initial);
     initial();
   }

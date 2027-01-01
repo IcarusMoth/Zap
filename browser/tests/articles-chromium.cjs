@@ -88,6 +88,8 @@ function documentHTML(content, popup='') {
 }
 const pages = new Map([
   ['/article', documentHTML(story, subscription)],
+  ['/wall-email', documentHTML(story, modal('subscription-paywall',
+    '<h2>Subscribe to continue reading</h2><a href="/subscribe">Subscribe</a><input type="email">'))],
   ['/next', documentHTML(story)],
   ['/hydrated', documentHTML(story.replace(copy,''), subscription)],
   ['/gateway', documentHTML(story, gateway)],
@@ -129,6 +131,11 @@ const pages = new Map([
 ]);
 
 async function readable(page, storySelector='article') {
+  const dialog = page.locator('dialog[open][data-zap-reader]');
+  await dialog.waitFor({state:'visible',timeout:4000});
+  assert.ok(await dialog.evaluate(el=>el.matches(':modal')), 'Missing automatic reader on '+page.url());
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'detached',timeout:2000});
   await page.waitForFunction(storySelector => {
     const hidden = id => {
       const el = document.getElementById(id);
@@ -147,6 +154,7 @@ async function readable(page, storySelector='article') {
   await page.mouse.wheel(0, 520);
   await page.waitForFunction(([selector,y]) => document.querySelector(selector+' p').getBoundingClientRect().top < y - 100,
     [storySelector,start], {timeout:2500});
+  assert.equal(await dialog.count(),0,'Return to page reopened the reader');
 }
 async function preserved(page, route) {
   await page.goto(origin + route);
@@ -155,6 +163,7 @@ async function preserved(page, route) {
   await assertProtected(page, route);
 }
 async function assertProtected(page, route) {
+  assert.equal(await page.locator('dialog[open][data-zap-reader]').count(),0,route+' opened a reader');
   assert.ok(await page.locator('#prompt').isVisible(), route + ' dialog disappeared');
   assert.ok(await page.locator('#shade').isVisible(), route + ' backdrop disappeared');
   assert.deepEqual(await page.evaluate(() => [document.documentElement,document.body]
@@ -170,7 +179,7 @@ async function checkPlans(page) {
     await preserved(page, '/step-' + name);
     await page.goto(origin + '/plans');
     const panel = page.locator('#prompt');
-    await panel.waitFor({state:'hidden',timeout:3000});
+    await page.locator('dialog[open][data-zap-reader]').waitFor({state:'visible',timeout:3000});
     await panel.evaluate((el, html) => el.insertAdjacentHTML('beforeend',html), disclosure);
     await readable(page);
     assert.deepEqual(await panel.locator('input[type=radio]').evaluateAll(inputs =>
@@ -224,9 +233,9 @@ async function checkReader(page, count, optedOut=false) {
       attributeFilter:['style','class','hidden','open']});
     document.body.insertAdjacentHTML('beforeend', html);
   }, readerPanel);
-  if (optedOut || count === 10) {
+  if (optedOut) {
     await page.waitForTimeout(800);
-    assert.equal(await reader.count(), 0, 'Reader opened with no prior content or after site opt-out');
+    assert.equal(await reader.count(), 0, 'Reader opened after site opt-out');
     if (optedOut) assert.ok(await page.locator('[data-testid="gateway-content"]').isVisible());
   } else {
     await reader.waitFor({state:'visible', timeout:4000});
@@ -246,7 +255,7 @@ async function checkReader(page, count, optedOut=false) {
       const host = find(dialog, n => n.nodeName==='DIV' && n.shadowRoots?.[0]?.shadowRootType==='closed');
       assert.ok(host, 'Expected an isolated reader');
       const contains = text => !!find(host.shadowRoots[0], n => n.nodeName==='#text' && n.nodeValue.includes(text));
-      assert.ok(contains('At stop 64,'), 'Reader lost the last rendered paragraph');
+      assert.ok(contains('At stop '+count+','), 'Reader lost the last rendered paragraph');
       assert.ok(!contains('This hidden paragraph'), 'Reader included hidden content');
       // Measure the paragraph against its nearest painted background, even
       // when the shadow content relies on the host or dialog for that color.
@@ -296,11 +305,20 @@ async function checkReaderLayouts(page, optedOut=false) {
     {name:'body-only', left:1, bodyOnly:true},
     {name:'delayed-offer', left:3, delayed:true},
     {name:'offer-first', left:1, offerFirst:true},
+    {name:'silent-last', left:15, silent:true},
+    {name:'silent-style', left:15, silent:true, css:true},
+    {name:'overflow-cut', left:16, silent:true, clip:true},
+    {name:'inline-wall', left:16, silent:true, gate:true},
+    {name:'text-cut', left:16, silent:true, textCut:true},
+    {name:'silent-with-notice', left:2, silent:true, notice:true},
+    {name:'silent-protected', left:2, silent:true, login:true},
+    {name:'silent-remount', left:3, silent:true, remount:true},
     {name:'different-story', left:1, remount:true, unrelated:true}
   ];
   const reader = page.locator('dialog[open][data-zap-reader]');
   const failures = [];
-  for (const {name,left,remount,bodyOnly,delayed,offerFirst,unrelated} of layouts) {
+  for (const layout of layouts) {
+    const {name,left,bodyOnly,delayed,offerFirst,unrelated,silent,login}=layout;
     if (optedOut && name!=='one-paragraph') continue;
     const route = '/reader-' + name;
     const title = '<h1>Transit route review</h1>';
@@ -319,11 +337,19 @@ async function checkReaderLayouts(page, optedOut=false) {
       }, subscription);
       if (offerFirst) {
         await showOffer();
-        await page.locator('#prompt').waitFor({state:'hidden',timeout:2000});
+        await reader.waitFor({state:'visible',timeout:2000});
       }
-      await page.evaluate(({left,remount,unrelated}) => {
+      await page.evaluate(({left,remount,unrelated,notice,login,css,clip,gate,textCut}) => {
+        if (notice) document.body.insertAdjacentHTML('beforeend',
+          '<section role="dialog" style="position:fixed;bottom:0;left:0;width:100%;height:92px">Cookie preferences</section>');
+        if (login) document.body.insertAdjacentHTML('beforeend',
+          '<section role="dialog" id="login" style="position:fixed;inset:0"><form><input type="password"></form></section>');
         const body = document.querySelector('[data-component="story-body"]');
-        body.replaceChildren(...Array.from(body.children).slice(0,left));
+        if (css) body.lastElementChild.style.display='none';
+        else if (clip) body.style.cssText='max-height:300px;overflow:hidden';
+        else if (textCut) body.lastElementChild.firstChild.data=body.lastElementChild.innerText.slice(0,80)+'…';
+        else if (gate) body.insertAdjacentHTML('afterend','<div data-paywall>Subscribe to continue reading</div>');
+        else body.replaceChildren(...Array.from(body.children).slice(0,left));
         if (unrelated) {
           document.querySelector('h1').textContent = 'Beach access plan';
           body.firstElementChild.textContent = 'The council plans to add parking near the public beach.';
@@ -332,12 +358,17 @@ async function checkReaderLayouts(page, optedOut=false) {
           const story = document.querySelector('article');
           story.replaceWith(story.cloneNode(true));
         }
-      }, {left,remount,unrelated});
+      }, layout);
+      if (login) {
+        await page.waitForTimeout(750);
+        assert.equal(await reader.count(),0,'Reader interrupted a sign-in');
+        await page.locator('#login').evaluate(el=>el.remove());
+      }
       if (delayed) {
         await page.waitForTimeout(250);
         assert.equal(await reader.count(), 0, 'A shorter page alone triggered the reader');
       }
-      if (!offerFirst) await showOffer();
+      if (!offerFirst && !silent) await showOffer();
       if (unrelated || optedOut) {
         await page.waitForTimeout(300);
         assert.equal(await reader.count(), 0, 'Reader opened on an unrelated story or after opt-out');
@@ -345,7 +376,7 @@ async function checkReaderLayouts(page, optedOut=false) {
         continue;
       }
       await reader.waitFor({state:'visible',timeout:2000});
-      assert.equal(await page.locator('main p').count(),left);
+      assert.equal(await page.locator('main p:visible').count(),left);
       const driver = await page.context().newCDPSession(page);
       try {
         // The modal makes the underlying page inert. Check the complete
@@ -356,16 +387,26 @@ async function checkReaderLayouts(page, optedOut=false) {
         assert.deepEqual(rendered,original,'Reader changed or dropped a rendered paragraph');
       } finally { await driver.detach(); }
       assert.deepEqual(await page.evaluate(() => actions), []);
-      // Client-side navigation can reuse a heading and a lead paragraph.
-      // The prior reader must close, even if the new page has its own offer.
+      // Keep the document-level offer, if any, but remove in-story gates
+      // when navigating to an ordinary story with the same headline.
       await page.evaluate(() => {
         history.pushState({},'', '/reader-reused');
-        document.querySelector('main').replaceWith(document.querySelector('main').cloneNode(true));
+        const main = document.querySelector('main');
+        const fresh = main.cloneNode(true);
+        fresh.querySelector('[data-paywall]')?.remove();
+        main.replaceWith(fresh);
       });
       await reader.waitFor({state:'detached',timeout:2000});
       assert.equal(await reader.count(), 0);
+      if (layout.gate) {
+        // A newly issued wall on that next story must still work.
+        await page.waitForTimeout(250);
+        assert.equal(await reader.count(),0);
+        await showOffer();
+        await reader.waitFor({state:'visible',timeout:2000});
+      }
     } catch (error) {
-      failures.push(new Error(name + ' reader failed', {cause:error}));
+      failures.push(new Error(name + ' reader failed: '+error.stack, {cause:error}));
     }
   }
   if (failures.length) throw new AggregateError(failures,'Reader layout failures');
@@ -396,6 +437,13 @@ async function checkReaderLayouts(page, optedOut=false) {
     });
     const page = await context.newPage();
     page.on('pageerror', e => errors.push(e.message));
+    await page.goto(origin + '/wall-email');
+    const autoReader=page.locator('dialog[open][data-zap-reader]');
+    await autoReader.waitFor({state:'visible',timeout:4000});
+    await page.keyboard.press('Escape');
+    await autoReader.waitFor({state:'detached',timeout:2000});
+    await page.waitForTimeout(550);
+    await assertProtected(page,'mixed subscription wall after return');
     await page.goto(origin + '/article');
     await readable(page);
     await page.locator('#next').click({timeout:3000});
@@ -407,7 +455,7 @@ async function checkReaderLayouts(page, optedOut=false) {
       document.body.insertAdjacentHTML('beforeend', html);
       await Promise.resolve();
       return new Promise(resolve => requestAnimationFrame(() => {
-        resolve(!!document.elementFromPoint(innerWidth/2,innerHeight/2)?.closest('article'));
+        resolve(!!document.elementFromPoint(innerWidth/2,innerHeight/2)?.closest('dialog[data-zap-reader]'));
       }));
     }, late);
     assert.ok(firstFrame, 'Late overlay covered the article on the next frame');

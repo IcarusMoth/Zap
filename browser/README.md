@@ -29,11 +29,11 @@ Use the desktop **Exceptions** control for a single network hostname. The toolba
 
 **Hide subscription popups** is on by default. Zap looks for subscription offers over readable articles across publishers. It recognizes dialogs, sliding panels, labeled frames and standalone plan choices. It rechecks when the article loads after the prompt and restores scrolling on the page or the container around the article. Some prompts may flash briefly or go unrecognized.
 
-Zap can open a text reader when an article shrinks to a preview, even if the site leaves only a headline or one paragraph. Without a recognizable offer, Zap waits for the layout to settle and checks that the same story has lost most of its paragraphs. If the reader does not open automatically, select **Open reader** in the extension popup. The button appears when Zap has a readable copy for the current article and filtering is enabled.
+Zap automatically opens the reader when it recognizes a blocking subscription prompt, even if the article underneath is intact. If the end of an article disappears silently, Zap checks again after 450 milliseconds to allow temporary layout changes to settle. It can detect a single missing paragraph, a headline-only replacement, or text cut off by the page layout. A sign-in or checkout dialog can delay opening. You can still use **Open reader** on an ordinary article when a copy is available.
 
 The reader uses the longest version Zap saw rendered on that page. Choose **Back to page** or press **Escape** to close it and discard the copy. Reload to start over. The reader omits images and interactive elements. If the browser only displayed an excerpt, Zap cannot supply missing text or change account access.
 
-Zap leaves inline offers, checkout forms, sign-in screens and consent dialogs alone. It does not select a plan.
+Zap leaves ordinary inline subscription links, checkout forms, sign-in screens and consent controls alone. It does not select a plan.
 
 To allow a site's prompts, open the Zap toolbar popup, turn off **Hide subscription popups** and reload the page. The setting is local to that hostname and browser profile. **Pause on this site** also pauses article filtering. [Safari](../safari/README.md#article-popups) uses the same filter in **Zap for YouTube** on sites where it has website access.
 

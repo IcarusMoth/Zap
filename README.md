@@ -1,8 +1,8 @@
-# Zap 0.7.8
+# Zap 0.7.9
 
 Zap blocks ad requests in desktop apps and browsers. It includes Live DNS, manual element selection, browser filtering and optional YouTube sponsorship skipping.
 
-[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.8/Zap-0.7.8-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.8/Zap-0.7.8-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
+[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.9/Zap-0.7.9-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.9/Zap-0.7.9-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
 
 Both installers include the desktop app and add-ons for Chrome, Edge and Firefox Developer Edition. The Mac package also includes Zap for Safari. Neither installer has a commercial platform signature. The Mac desktop app uses a dedicated self-signed Zap certificate. It has no Apple notarization. Enable protection and grant browser permissions after installation.
 
@@ -31,7 +31,7 @@ See [update verification and release instructions](tools/updates/README.md).
 
 ## Article popups
 
-Zap hides recognized subscription popups and restores scrolling in Chrome, Edge, Firefox Developer Edition and Safari. If the same article shrinks to a short preview, Zap can open a temporary reader even when no popup appears. You can also select **Open reader** in the browser extension when Zap has captured readable text. Choose **Back to page** or press **Escape** to return. The reader keeps text in memory for that page only. It cannot recover text the browser never displayed.
+Zap automatically opens a temporary reader when it recognizes a paywall over an article or detects that the end of the story disappeared. Chrome, Edge, Firefox Developer Edition and Safari use the same filter. Choose **Back to page** or press **Escape** to return. The reader uses text already rendered in that tab. It cannot supply text the browser never displayed.
 
 To turn off popup filtering and the reader on a site, open Zap in the browser toolbar, turn off **Hide subscription popups** and reload. In Safari, use [Zap for YouTube](safari/README.md#article-popups) and grant website access on article sites.
 

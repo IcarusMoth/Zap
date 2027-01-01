@@ -18,6 +18,7 @@ hits = []
 stream_hits = []
 stream_path = "/ondemand/dash/content/42/vid/show/streams/fixture/manifest.mpd"
 tracker_path = "/ondemand/dash/content/42/vid/show/streams/fixture/tracking"
+PLAIN_READER_CASES = ("manual", "paywall", "shortened", "trimmed", "restored", "replaced")
 
 # Headless Firefox has no clickable toolbar. Run the actual popup document
 # inside the disposable XPI, preserving its origin, tab query and messaging.
@@ -140,7 +141,7 @@ window.addEventListener('load', () => setTimeout(() => {
 }, 300));
 </script>"""
             mime = "text/html"
-        elif self.path in ("/article-manual", "/article-shortened", "/article-replaced"):
+        elif self.path in ("/article-" + case for case in PLAIN_READER_CASES):
             paragraphs = "".join(
                 f"<p>Station {i} serves the waterfront loop. A new tram shelter will protect riders "
                 "waiting for the late service. The council scheduled a public review of station "
@@ -264,6 +265,8 @@ def check_player(command, url, active):
 
 def check_article(command, url, installed):
     command("WebDriver:Navigate", url=url)
+    if installed:
+        dismiss_auto_reader(command, url, 20)
     expected = [installed, installed, 20, True]
     for _ in range(60):
         state = command("WebDriver:ExecuteScript", script="""
@@ -292,6 +295,8 @@ def check_late_article(command, url, installed):
         return command("WebDriver:ExecuteScript", script=script, args=[], newSandbox=True)["value"]
 
     command("WebDriver:Navigate", url=url)
+    if installed:
+        dismiss_auto_reader(command, url, 32)
     expected = [32, installed, installed, installed, not installed]
     for _ in range(60):
         state = run("""
@@ -329,6 +334,26 @@ def reader_element(command, selector):
                    using="css selector", value=selector)["value"]
 
 
+def dismiss_auto_reader(command, url, count):
+    # A wall can be present at navigation or before the first paragraphs arrive.
+    # Check the top layer first, then exercise the original page after returning.
+    def run(script, *args):
+        return command("WebDriver:ExecuteScript", script=script, args=list(args), newSandbox=True)["value"]
+
+    for _ in range(100):
+        if run("return !!document.querySelector('dialog[data-zap-reader]:modal');"):
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError((url, "Reader did not open automatically"))
+    body = reader_element(command, "article")
+    assert run("""const original = document.querySelectorAll('article p');
+        const lines = arguments[0].querySelectorAll('p');
+        return original.length === arguments[1] && lines.length === original.length &&
+            Array.from(lines).every((p,i) => p.innerText === original[i].innerText);""", body, count), url
+    run("arguments[0].click();", reader_element(command, "button"))
+
+
 def check_plain_reader(command, article):
     def run(script, *args):
         return command("WebDriver:ExecuteScript", script=script, args=list(args), newSandbox=True)["value"]
@@ -341,25 +366,38 @@ def check_plain_reader(command, article):
         raise AssertionError((case, script))
 
     opened = "return !!document.querySelector('dialog[data-zap-reader]:modal');"
-    for case in ("manual", "shortened", "replaced"):
+    for case in PLAIN_READER_CASES:
         command("WebDriver:Navigate", url=article + "-" + case)
         assert run("""window.originalLines = Array.from(document.querySelectorAll('article p'), p=>p.innerText);
             return window.originalLines.length===18 && !document.querySelector('dialog,[role=dialog]');""")
         if case != "manual":
-            # Let the full article render first. No popup or page lock is introduced.
+            # Only /article-manual can receive a toolbar click from READER_TOOLBAR.
             time.sleep(0.55)
             assert not run(opened)
-            run("""const root=document.querySelector('article');
-                const [heading,first,second]=root.children;
-                if(arguments[0]) {
-                  heading.textContent='Coastal weather outlook';
-                  first.textContent='The weather service expects a moderate breeze tomorrow morning.';
-                  second.textContent='Fishermen should prepare for rough seas in the afternoon.';
-                }
-                root.replaceChildren(heading,first,second);""", case == "replaced")
-            if case == "replaced":
+            if case == "paywall":
+                run("""document.body.insertAdjacentHTML('beforeend', `
+                    <div role="dialog" aria-modal="true" class="paywall-overlay"
+                         style="position:fixed;inset:0;background:white">
+                      <h2>Subscribe to continue reading</h2><button>Subscribe now</button>
+                    </div>`);""")
+            elif case in ("trimmed", "restored"):
+                run("""const root=document.querySelector('article');
+                    const last=root.lastElementChild;
+                    last.remove();
+                    if (arguments[0]) setTimeout(()=>root.append(last),80);""", case == "restored")
+            else:
+                run("""const root=document.querySelector('article');
+                    const [heading,first,second]=root.children;
+                    if(arguments[0]) {
+                      heading.textContent='Coastal weather outlook';
+                      first.textContent='The weather service expects a moderate breeze tomorrow morning.';
+                      second.textContent='Fishermen should prepare for rough seas in the afternoon.';
+                    }
+                    root.replaceChildren(heading,first,second);""", case == "replaced")
+            if case in ("restored", "replaced"):
                 time.sleep(1)
-                assert not run(opened), "An unrelated story triggered the previous reader"
+                assert not run(opened), case
+                assert run("return document.querySelectorAll('article p').length;") == (18 if case == "restored" else 2)
                 continue
         wait_for(opened)
         body = reader_element(command, "article")
@@ -379,7 +417,8 @@ def check_plain_reader(command, article):
         else:
             run("arguments[0].click();", reader_element(command, "button"))
         wait_for("return !document.querySelector('dialog[data-zap-reader]');")
-        assert run("return document.querySelectorAll('article p').length;") == (18 if case == "manual" else 2)
+        remaining = {"manual": 18, "paywall": 18, "trimmed": 17, "shortened": 2}
+        assert run("return document.querySelectorAll('article p').length;") == remaining[case]
 
 
 def check_reader(command, url, installed):
@@ -624,12 +663,12 @@ def test(work, server, cleanup):
             print("PASS Firefox playback bootstrap, manifest load, tracker block and unrelated site", flush=True)
             check_article(command, article, True)
             check_late_article(command, article + "-late", True)
-            print("PASS Firefox late article hydration, gateway backdrop and wheel scrolling", flush=True)
+            print("PASS Firefox automatic reader at load and late hydration, gateway backdrop and wheel scrolling", flush=True)
             print("PASS Firefox article dialog removal, scrolling and inline subscription preservation", flush=True)
             check_reader(command, article + "-reader", True)
             print("PASS Firefox rendered article reader, wheel scrolling, Escape and original page scrolling", flush=True)
             check_plain_reader(command, article)
-            print("PASS Firefox toolbar reader, silent shortening, complete paragraph order and unrelated story", flush=True)
+            print("PASS Firefox toolbar, automatic reader over intact story and silent cuts, reflow and navigation", flush=True)
             after = check()
             print("Firefox fixture:",after,hits,flush=True)
             assert after == ["none","block"] and hits == ["/normal.js"]
