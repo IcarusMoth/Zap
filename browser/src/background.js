@@ -246,7 +246,10 @@ async function dispatch(m, sender) {
   if ((await indexRules()).pauses.has(site)) return {ok:false, paused:true};
   if (m.kind === 'load') {
     const [selectors, articles] = await Promise.all([fixes(site), articlesEnabled(site)]);
-    await applyCSS(sender, policy.appearance(site, selectors));
+    // An unavailable stylesheet in a loading tab must not disable independent
+    // article filtering. The site pause and article preference still apply.
+    try { await applyCSS(sender, policy.appearance(site, selectors)); }
+    catch { return {ok:true, articles, css:false}; }
     return {ok:true, articles};
   } else if (m.kind === 'detect') {
     return {ok:true, added:(await learn(site, m.sources)).length};

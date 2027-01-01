@@ -26,6 +26,12 @@ const modal = (name, contents) =>
 const subscription = modal('subscription-modal', offer);
 const late = '<div id="shade" class="paywall-overlay"><section id="prompt" class="paywall-modal" ' +
   'role="dialog" aria-modal="true">' + offer + '</section></div>';
+// The headings and buttons here have no intervening whitespace in the DOM.
+const gateway = '<div id="shade" class="scrim"></div>' +
+  '<section id="prompt" data-testid="gateway-content"><h2>Keep reading</h2>' +
+  '<button data-action>Subscribe</button><button id="close">Not now</button></section>';
+const framed = title => '<div id="shade" class="tp-backdrop"></div>' +
+  '<div id="prompt" class="tp-modal"><iframe title="' + title + '"></iframe></div>';
 function documentHTML(content, popup='') {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <style>
@@ -55,8 +61,30 @@ function documentHTML(content, popup='') {
 const pages = new Map([
   ['/article', documentHTML(story, subscription)],
   ['/next', documentHTML(story)],
+  ['/hydrated', documentHTML(story.replace(copy,''), subscription)],
+  ['/gateway', documentHTML(story, gateway)],
+  ['/frame', documentHTML(story, framed('Subscription paywall'))],
+  ['/frame-alone', documentHTML(story, '<iframe id="prompt" title="Subscribe to continue reading"></iframe>')],
+  ['/link', documentHTML(story, '<section id="prompt"><h2>Read the rest of this story</h2>' +
+    '<a href="/subscribe">Subscribe</a></section>')],
+  ['/component', documentHTML(story.replace('itemprop="articleBody"', 'data-component="story-body"'),
+    '<div id="prompt" data-component="reader-revenue"><h2>Membership</h2><button>Subscribe</button></div>')],
+  ['/metadata', documentHTML('<meta property="og:type" content="article">' +
+    story.replace('<article>', '<div class="copy">').replace('</article>', '</div>').replace('itemprop="articleBody"','') +
+    '<article><p>Related story</p></article>', gateway)],
+  ['/wrapper', documentHTML('<div style="height:100vh;overflow:hidden">' + story + '</div>', subscription)],
   ['/index', documentHTML('<main><h1>News by region</h1><button>Choose a region</button></main>', subscription)],
   ['/excerpt', documentHTML('<main><article><h1>Subscriber report</h1><p>Preview only.</p></article></main>', subscription)],
+  ['/teaser', documentHTML(story.replace(copy, '<p>See the full report with a subscription.</p>'), gateway)],
+  ['/framed-login', documentHTML(story, framed('Sign in to manage your subscription'))],
+  ['/survey', documentHTML(story, modal('subscription-gateway',
+    '<h2>Subscriber survey</h2><input type="radio">Subscribe for unlimited access'))],
+  ['/plan-checkout', documentHTML(story, modal('subscription-gateway',
+    '<h2>Select a payment method</h2><input type="radio">Subscribe for unlimited access'))],
+  ['/registration', documentHTML(story, modal('subscription-gateway',
+    offer + '<form><input type="email"><button data-action>Continue</button></form>'))],
+  ['/consent', documentHTML(story, modal('subscription-gateway',
+    offer + '<p>Review your privacy choices before continuing.</p><button data-action>Accept all</button>'))],
   ['/account', documentHTML(story, modal('login-modal',
     '<h2>Sign in to continue reading</h2><form><input type="password" autocomplete="current-password">' +
     '<button data-action>Sign in</button></form><a href="/order">Subscribe for unlimited access</a>'))],
@@ -68,22 +96,25 @@ const pages = new Map([
   ['/photo', documentHTML(story, modal('photo-viewer', '<h2>Route map</h2><button data-action>Zoom</button>'))]
 ]);
 
-async function readable(page) {
-  await page.waitForFunction(() => {
+async function readable(page, storySelector='article') {
+  await page.waitForFunction(storySelector => {
     const hidden = id => {
       const el = document.getElementById(id);
       return !el || !el.getClientRects().length || getComputedStyle(el).visibility === 'hidden';
     };
     return hidden('prompt') && hidden('shade') &&
-      !!document.elementFromPoint(innerWidth/2, innerHeight/2)?.closest('article');
-  }, null, {timeout:4000});
-  assert.equal(await page.locator('article p').count(), 16);
+      !!document.elementFromPoint(innerWidth/2, innerHeight/2)?.closest(storySelector);
+  }, storySelector, {timeout:4000});
+  const paragraphs = page.locator(storySelector + ' p');
+  assert.equal(await paragraphs.count(), 16);
   assert.ok(await page.locator('#inline').isVisible(), 'Inline offers must stay inside the article');
   assert.ok(!(await page.evaluate(() => actions.includes('action'))), 'An offer was accepted');
-  const start = await page.evaluate(() => scrollY);
+  // A publisher may scroll an inner container instead of the document.
+  const start = await paragraphs.first().evaluate(p => p.getBoundingClientRect().top);
   await page.mouse.move(450, 300);
   await page.mouse.wheel(0, 520);
-  await page.waitForFunction(y => scrollY > y + 100, start, {timeout:2500});
+  await page.waitForFunction(([selector,y]) => document.querySelector(selector+' p').getBoundingClientRect().top < y - 100,
+    [storySelector,start], {timeout:2500});
 }
 async function preserved(page, route) {
   await page.goto(origin + route);
@@ -148,8 +179,35 @@ async function preserved(page, route) {
       native.showModal();
     }, offer);
     await readable(page);
-    for (const route of ['/index','/excerpt','/account','/order','/privacy','/photo'])
+    for (const route of ['/index','/excerpt','/account','/order','/privacy','/photo',
+                         '/teaser','/framed-login','/registration','/consent','/survey','/plan-checkout'])
       await preserved(page, route);
+    const unreadable = [];
+    for (const route of ['/gateway','/frame','/frame-alone','/link','/component','/metadata','/wrapper','/hydrated']) {
+      await page.goto(origin + route);
+      if (route === '/hydrated') {
+        // The modal is mounted first, then the publisher renders the article.
+        await page.waitForTimeout(500);
+        assert.ok(await page.locator('#prompt').isVisible(), 'Prompt hidden before article was delivered');
+        await page.locator('[itemprop=articleBody]').evaluate((body, html) => { body.innerHTML = html; }, copy);
+      }
+      try { await readable(page,route==='/metadata' ? '.copy' : 'article'); }
+      catch (error) { unreadable.push(new Error(route + ' was not readable after filtering', {cause:error})); }
+    }
+    if (unreadable.length) throw new AggregateError(unreadable, 'Publisher layout failures');
+    // Keep a second dialog's lock intact and relinquish the scroll override
+    // when the original publisher prompt is removed.
+    await page.goto(origin + '/wrapper');
+    await readable(page);
+    const wrapper = page.locator('main').locator('..');
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend',
+      '<div id="other" role="dialog" style="position:fixed;inset:0"><form><input type="password"></form></div>'));
+    await page.waitForFunction(() => getComputedStyle(document.documentElement).overflowY==='hidden');
+    assert.equal(await wrapper.evaluate(n=>getComputedStyle(n).overflowY),'hidden');
+    await page.locator('#other').evaluate(el=>el.remove());
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('main').parentElement).overflowY==='auto');
+    await page.locator('#prompt').evaluate(el=>el.remove());
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('main').parentElement).overflowY==='hidden');
     await worker.evaluate(() => chrome.storage.local.set({'articleOff:publisher.test':true}));
     await preserved(page, '/article');
     await page.goto(other + '/article');
@@ -163,7 +221,7 @@ async function preserved(page, route) {
     await page.reload();
     await readable(page);
     assert.deepEqual(errors, []);
-    console.log('PASS Chromium article prompts, late overlays, native dialogs, scrolling, navigation, protected dialogs, per-site opt-out and pause');
+    console.log('PASS Chromium article prompts, gateways, frames, late rendering, native dialogs, nested scrolling, navigation, protected dialogs, per-site opt-out and pause');
   } finally {
     if (context) await context.close();
     fs.rmSync(home, {recursive:true, force:true});

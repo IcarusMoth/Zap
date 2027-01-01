@@ -91,6 +91,32 @@ section{background:white;padding:48px}</style>
 document.documentElement.style.overflow=document.body.style.overflow='auto'">Close</button>
 </section></div>"""
             mime = "text/html"
+        elif self.path == "/article-late":
+            payload = b"""<!doctype html><title>Local route proposal</title>
+<style>
+body{margin:0} #shell{position:fixed;top:0;left:0;width:100%;height:100vh;overflow:hidden}
+main{height:100vh;overflow:visible}
+article{max-width:600px;margin:auto;font:18px/1.6 sans-serif}
+#portal{height:0}
+.modal-backdrop{position:fixed;inset:0;background:#0009}
+#gateway-content{position:fixed;left:0;right:0;bottom:0;height:300px;background:white;
+  transform:translateY(100%);opacity:0;animation:drawer 180ms 560ms forwards}
+@keyframes drawer{to{transform:translateY(0);opacity:1}}
+</style>
+<div id="shell"><main><article><h1>Route proposal</h1></article></main></div>
+<div id="portal"><div class="modal-backdrop"></div>
+<section id="gateway-content" role="dialog">
+<label><input type="radio" name="plan" checked>Monthly</label>
+<label><input type="radio" name="plan">Annual</label>
+<h2>Keep reading</h2><button>Subscribe</button></section></div>
+<script>
+window.addEventListener('load', () => setTimeout(() => {
+  const paragraph = '<p>The new route connects both transit stations to the library. ' +
+    'The transit committee will review new station locations at the meeting on Tuesday.</p>';
+  document.querySelector('article').insertAdjacentHTML('beforeend', paragraph.repeat(32));
+}, 300));
+</script>"""
+            mime = "text/html"
         elif self.path.split("?")[0] == "/watch":
             payload, mime = PLAYER, "text/html"
         elif self.path == "/stream":
@@ -185,6 +211,44 @@ def check_article(command, url, installed):
             return
         time.sleep(0.05)
     raise AssertionError((url, state, expected))
+
+
+def check_late_article(command, url, installed):
+    def run(script):
+        return command("WebDriver:ExecuteScript", script=script, args=[], newSandbox=True)["value"]
+
+    command("WebDriver:Navigate", url=url)
+    expected = [32, installed, installed, installed, not installed]
+    for _ in range(60):
+        state = run("""
+            if (performance.now() < 900) return null;
+            const hidden = sel => !document.querySelector(sel)?.getClientRects().length;
+            const drawer = document.getElementById('gateway-content');
+            return [document.querySelectorAll('article p').length,
+                    hidden('#gateway-content'), hidden('.modal-backdrop'),
+                    !!document.elementFromPoint(innerWidth/2,innerHeight/2)?.closest('article'),
+                    !!drawer && drawer.getBoundingClientRect().height === 300 &&
+                       drawer.getBoundingClientRect().top < innerHeight && getComputedStyle(drawer).opacity === '1'];
+        """)
+        if state == expected:
+            break
+        time.sleep(0.05)
+    assert state == expected, (url, state, expected)
+
+    # A scripted scrollTop assignment succeeds even on overflow:hidden. Exercise
+    # the browser's actual wheel handling and measure movement of the article.
+    top = "return document.querySelector('article').getBoundingClientRect().top;"
+    before = run(top)
+    x, y = run("return [Math.floor(innerWidth/2),Math.floor(innerHeight/2)];")
+    command("WebDriver:PerformActions", actions=[{"type":"wheel", "id":"reader", "actions":[
+        {"type":"scroll", "x":x, "y":y, "deltaX":0, "deltaY":500, "duration":100, "origin":"viewport"}
+    ]}])
+    for _ in range(40 if installed else 6):
+        time.sleep(0.05)
+        moved = before - run(top)
+        if moved > 100:
+            break
+    assert moved > 100 if installed else moved == 0, (url, installed, moved)
 
 
 def check_stream(command, url, installed, supported=True):
@@ -339,6 +403,7 @@ def test(work, server, cleanup):
             check_player(command, watch, False)
             check_stream(command, playback, False)
             check_article(command, article, False)
+            check_late_article(command, article + "-late", False)
             answer = command("Addon:Install",path=str(addon),temporary=True)
             time.sleep(2)
             check_player(command, watch, True)
@@ -348,6 +413,8 @@ def test(work, server, cleanup):
             check_stream(command, playback.replace("www.paramountplus.test", "unrelated.test"), True, False)
             print("PASS Firefox playback bootstrap, manifest load, tracker block and unrelated site", flush=True)
             check_article(command, article, True)
+            check_late_article(command, article + "-late", True)
+            print("PASS Firefox late article hydration, gateway backdrop and wheel scrolling", flush=True)
             print("PASS Firefox article dialog removal, scrolling and inline subscription preservation", flush=True)
             after = check()
             print("Firefox fixture:",after,hits,flush=True)

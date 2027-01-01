@@ -1,8 +1,8 @@
-# Zap 0.7.5
+# Zap 0.7.6
 
 Zap blocks ad requests in desktop apps and browsers. It includes Live DNS, manual element selection, browser filtering and optional YouTube sponsorship skipping.
 
-[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.5/Zap-0.7.5-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.5/Zap-0.7.5-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
+[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.6/Zap-0.7.6-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.6/Zap-0.7.6-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
 
 Both installers include the desktop app and add-ons for Chrome, Edge and Firefox Developer Edition. The Mac package also includes Zap for Safari. Neither installer has a commercial platform signature. The Mac desktop app uses a dedicated self-signed Zap certificate. It has no Apple notarization. Enable protection and grant browser permissions after installation.
 
