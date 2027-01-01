@@ -4,7 +4,7 @@ The desktop apps run their bundled ZapDNS worker in a separate update mode. The 
 
 ## Trust and recovery
 
-The only release source is [IcarusMoth/Zap](https://github.com/IcarusMoth/Zap). The [daily workflow](../../.github/workflows/filters.yml) checks all four public inputs in a temporary directory. It publishes a data-only pre-release tagged `zap-filters`. Application packages use stable tags such as `v0.7.7`. The latest stable release must include both installers and `Zap-app.json`.
+The only release source is [IcarusMoth/Zap](https://github.com/IcarusMoth/Zap). The [daily workflow](../../.github/workflows/filters.yml) checks all four public inputs in a temporary directory. It publishes a data-only pre-release tagged `zap-filters`. Application packages use stable tags such as `v0.7.8`. The latest stable release must include both installers and `Zap-app.json`.
 
 Zap verifies Ed25519 signatures with separate pinned public keys for each channel, then checks asset names, sizes and SHA-256 digests. GitHub Actions receives only the filter key. The application key stays offline from GitHub. These signatures are specific to the updater. They do not confer Apple notarization or Windows publisher trust. Install the first copy from a trusted source.
 
@@ -37,7 +37,7 @@ Set `ZAP_FILTER_SEED` as an Actions secret with the contents of `filters.seed`. 
 For an app release, align the worker, desktop, extension and installer versions. Run the [build and test steps](../../README.md#development) and verify both installers. Copy only those two installers to an empty release directory. With `KEYS` pointing at the private signing folder and `RELEASE` at that directory, sign and publish the exact tested files.
 
 ```sh
-version=0.7.7
+version=0.7.8
 go run tools/updates/main.go -mode app -version "$version" -keys "$KEYS" -assets "$RELEASE"
 gh release create "v$version" --repo IcarusMoth/Zap --target main --latest --title "Zap $version" \
   "$RELEASE/Zap-app.json" "$RELEASE/Zap-$version-macOS-Universal.pkg" \

@@ -287,6 +287,90 @@ async function checkReader(page, count, optedOut=false) {
   assert.deepEqual(await page.evaluate(() => actions), [], 'Reader triggered a publisher control');
 }
 
+// Test ordinary article pages where no popup or subscribe link existed at load.
+// A preview may be too short to identify as a new article in its own right.
+async function checkReaderLayouts(page, optedOut=false) {
+  const layouts = [
+    {name:'one-paragraph', left:1},
+    {name:'headline-only', left:0, remount:true},
+    {name:'body-only', left:1, bodyOnly:true},
+    {name:'delayed-offer', left:3, delayed:true},
+    {name:'offer-first', left:1, offerFirst:true},
+    {name:'different-story', left:1, remount:true, unrelated:true}
+  ];
+  const reader = page.locator('dialog[open][data-zap-reader]');
+  const failures = [];
+  for (const {name,left,remount,bodyOnly,delayed,offerFirst,unrelated} of layouts) {
+    if (optedOut && name!=='one-paragraph') continue;
+    const route = '/reader-' + name;
+    const title = '<h1>Transit route review</h1>';
+    const article = '<section data-component="story-body">' + copy + '</section>';
+    pages.set(route, documentHTML('<main>' + (bodyOnly ? title + article :
+      '<article>' + title + article + '</article>') + '</main>'));
+    try {
+      await page.goto(origin + route);
+      await page.waitForTimeout(500);
+      const original = await page.locator('main p').allInnerTexts();
+      assert.equal(original.length, 16);
+      assert.equal(await reader.count(), 0);
+      const showOffer = () => page.evaluate(html => {
+        lock();
+        document.body.insertAdjacentHTML('beforeend', html);
+      }, subscription);
+      if (offerFirst) {
+        await showOffer();
+        await page.locator('#prompt').waitFor({state:'hidden',timeout:2000});
+      }
+      await page.evaluate(({left,remount,unrelated}) => {
+        const body = document.querySelector('[data-component="story-body"]');
+        body.replaceChildren(...Array.from(body.children).slice(0,left));
+        if (unrelated) {
+          document.querySelector('h1').textContent = 'Beach access plan';
+          body.firstElementChild.textContent = 'The council plans to add parking near the public beach.';
+        }
+        if (remount) {
+          const story = document.querySelector('article');
+          story.replaceWith(story.cloneNode(true));
+        }
+      }, {left,remount,unrelated});
+      if (delayed) {
+        await page.waitForTimeout(250);
+        assert.equal(await reader.count(), 0, 'A shorter page alone triggered the reader');
+      }
+      if (!offerFirst) await showOffer();
+      if (unrelated || optedOut) {
+        await page.waitForTimeout(300);
+        assert.equal(await reader.count(), 0, 'Reader opened on an unrelated story or after opt-out');
+        if (optedOut) await assertProtected(page, route);
+        continue;
+      }
+      await reader.waitFor({state:'visible',timeout:2000});
+      assert.equal(await page.locator('main p').count(),left);
+      const driver = await page.context().newCDPSession(page);
+      try {
+        // The modal makes the underlying page inert. Check the complete
+        // reading order exposed to assistive technology, including the end.
+        const {nodes} = await driver.send('Accessibility.getFullAXTree');
+        const rendered = nodes.filter(n => n.role?.value==='StaticText' && n.name?.value?.startsWith('At stop '))
+          .map(n => n.name.value);
+        assert.deepEqual(rendered,original,'Reader changed or dropped a rendered paragraph');
+      } finally { await driver.detach(); }
+      assert.deepEqual(await page.evaluate(() => actions), []);
+      // Client-side navigation can reuse a heading and a lead paragraph.
+      // The prior reader must close, even if the new page has its own offer.
+      await page.evaluate(() => {
+        history.pushState({},'', '/reader-reused');
+        document.querySelector('main').replaceWith(document.querySelector('main').cloneNode(true));
+      });
+      await reader.waitFor({state:'detached',timeout:2000});
+      assert.equal(await reader.count(), 0);
+    } catch (error) {
+      failures.push(new Error(name + ' reader failed', {cause:error}));
+    }
+  }
+  if (failures.length) throw new AggregateError(failures,'Reader layout failures');
+}
+
 (async () => {
   let context;
   try {
@@ -364,6 +448,7 @@ async function checkReader(page, count, optedOut=false) {
     await checkPlans(page);
     await checkReader(page, 64);
     await checkReader(page, 10);
+    await checkReaderLayouts(page);
     // Keep a second dialog's lock intact and relinquish the scroll override
     // when the original publisher prompt is removed.
     await page.goto(origin + '/wrapper');
@@ -379,6 +464,7 @@ async function checkReader(page, count, optedOut=false) {
     await page.waitForFunction(() => getComputedStyle(document.querySelector('main').parentElement).overflowY==='hidden');
     await worker.evaluate(() => chrome.storage.local.set({'articleOff:publisher.test':true}));
     await checkReader(page, 64, true);
+    await checkReaderLayouts(page, true);
     await preserved(page, '/article');
     await page.goto(other + '/article');
     await readable(page);

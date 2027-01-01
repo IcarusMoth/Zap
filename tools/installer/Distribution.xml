@@ -25,5 +25,5 @@
             <app id="personal.zap.safari"/>
         </must-close>
     </pkg-ref>
-    <pkg-ref id="personal.zap.suite" auth="none" version="0.7.7" onConclusion="none">Zap.pkg</pkg-ref>
+    <pkg-ref id="personal.zap.suite" auth="none" version="0.7.8" onConclusion="none">Zap.pkg</pkg-ref>
 </installer-gui-script>

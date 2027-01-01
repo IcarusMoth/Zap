@@ -11,7 +11,8 @@ for (const variant of ['chrome','browser']) {
   let dynamic = [], failNext = false, reads = 0, skips = 0;
   const base = variant === 'chrome' ? 'chrome-extension://abc/' : 'moz-extension://abc/';
   const api = {
-    runtime: {id:'abc', getURL: name=>base+name, onInstalled:event(), onStartup:event(), onMessage:event()},
+    runtime: {id:'abc', getURL: name=>base+name, onInstalled:event(), onStartup:event(), onMessage:event(),
+      getManifest:()=>({background:variant==='chrome'?{service_worker:'background.js'}:{scripts:['background.js']}})},
     contextMenus: {removeAll: async()=>{}, create:o=>actions.push(o), onClicked:event()},
     declarativeNetRequest: {
       getDynamicRules: async()=>{reads++;return dynamic;},
@@ -51,6 +52,10 @@ for (const variant of ['chrome','browser']) {
   api.contextMenus.onClicked.run({menuItemId:'zap-choose',frameId:17,frameUrl:'https://ads.frame.example/secret?id=22'},{id:42});
   assert.deepEqual(plain(posts[0]),[42,{kind:'choose',frame:true,frameHost:'ads.frame.example'},{frameId:0}]);
   check((await send({kind:'load'})).ok && injected[0].css.includes('ins.adsbygoogle'));
+  if (variant==='chrome') {
+    assert.deepEqual(plain(writes),[{readerPausesV1:[]}]);
+    writes.length=0;
+  }
   check(injected[0].origin==='USER' && injected[0].target.tabId===42);
   check((await send({kind:'canChoose'})).ok && !writes.length);
   check(!(await send({kind:'save',selector:'body'})).ok);
@@ -61,23 +66,27 @@ for (const variant of ['chrome','browser']) {
   const save = {kind:'save',selector:'div.my-ad',site:'wrong.example'};
   await Promise.all([send(save),send(save)]);
   check(writes.length===1 && !JSON.stringify(writes).includes('token'));
-  assert.deepEqual(plain(data),{'hidden:site.example':['div.my-ad']});
+  assert.deepEqual(plain(data),{'hidden:site.example':['div.my-ad'],
+    ...(variant==='chrome'?{readerPausesV1:[]}:{})});
   check((await panel({kind:'pause',value:true})).paused && dynamic.length===2);
+  if (variant==='chrome') assert.deepEqual(plain(data.readerPausesV1),['site.example']);
   check(dynamic.every(r=>r.priority>1 && r.action.type==='allowAllRequests' &&
     r.condition.resourceTypes[0]==='main_frame' && r.condition.urlFilter.endsWith('://site.example^')));
   const prior=injected.length;
   check((await send({kind:'load'})).paused && prior===injected.length);
-  check((await send(save)).paused && writes.length===1);
+  const pausedWrites=writes.length;
+  check((await send(save)).paused && writes.length===pausedWrites);
   await panel({kind:'pause',value:true,site:'other.example'});
   check(new Set(dynamic.map(r=>r.id)).size===4);
   failNext=true;
   check(!(await panel({kind:'pause',value:false})).ok);
+  if (variant==='chrome') assert.deepEqual(plain(data.readerPausesV1),['other.example','site.example']);
   check((await panel({kind:'state'})).paused);
   check(!(await panel({kind:'pause',value:false})).paused && dynamic.length===2);
   check((await panel({kind:'state',site:'other.example'})).paused);
   check((await send({kind:'load'})).ok && injected.at(-1).css.includes('div.my-ad'));
   check(!(await panel({kind:'remove',selector:'div.my-ad'})).rules.length);
-  check(!Object.keys(data).length);
+  assert.deepEqual(plain(data),variant==='chrome'?{readerPausesV1:['other.example']}:{});
   const site='site.example';
   for (const blocked of ['localhost','192.168.0.1','test.lan','stuff.local','login.example','pay.example','intranet.corp']) {
     check(!p.learnableSite(blocked));

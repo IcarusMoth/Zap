@@ -4,14 +4,14 @@ import plistlib
 import sys
 
 root = Path(sys.argv[1]) / 'Contents'
-version = '0.7.7'
+version = '0.7.8'
 base = 'personal.zap.safari'
 
 def bundle(name, executable, suffix='', point='', handler='', description=''):
     directory = root / 'PlugIns' / (executable + '.appex') / 'Contents' if suffix else root
     for subdir in ('MacOS', 'Resources'):
         (directory / subdir).mkdir(parents=True, exist_ok=True)
-    plist = dict(CFBundleInfoDictionaryVersion='6.0', CFBundleVersion='77',
+    plist = dict(CFBundleInfoDictionaryVersion='6.0', CFBundleVersion='78',
                  CFBundleShortVersionString=version, CFBundleName=name,
                  CFBundleDisplayName=name, CFBundleDevelopmentRegion='en',
                  CFBundleSupportedPlatforms=['MacOSX'], LSMinimumSystemVersion='14.8.9',

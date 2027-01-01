@@ -1,11 +1,30 @@
 'use strict';
 const api = globalThis.browser || globalThis.chrome;
 const get = id => document.getElementById(id);
+const reader = get('openReader');
 let site, tabId, paused;
+let generation = 0;
+async function readerCommand(kind) {
+  const [tab] = await api.tabs.query({active:true,currentWindow:true});
+  if (tabId == null || tab?.id !== tabId || globalThis.ZapPolicy.host(tab.url) !== site) return;
+  return api.tabs.sendMessage(tabId, {kind,site}, {frameId:0});
+}
+reader.addEventListener('click', async () => {
+  if (reader.hidden || reader.disabled || paused) return;
+  setBusy(true);
+  try {
+    if ((await readerCommand('openReader'))?.opened === true) return window.close();
+  } catch {}
+  finally { setBusy(false); }
+  reader.hidden = true;
+  get('message').textContent = 'Reader unavailable. Reopen Zap on this article.';
+});
 function setBusy(busy) {
   for (const button of document.querySelectorAll('#panel button')) button.disabled = busy;
 }
 async function request(values) {
+  const revision = ++generation;
+  reader.hidden = true;
   setBusy(true);
   try {
     const state = await api.runtime.sendMessage({...values, site});
@@ -24,6 +43,11 @@ async function request(values) {
     get('articleRow').hidden = paused;
     get('articleOption').textContent = state.articles ? 'On' : 'Off';
     get('articleOption').setAttribute('aria-checked',String(state.articles));
+    if (state.articles === true && paused === false) {
+      readerCommand('readerStatus').then(result => {
+        if (revision === generation && result?.available === true) reader.hidden = false;
+      }).catch(() => {});
+    }
     const list = get('rules');
     list.replaceChildren();
     for (const selector of state.rules) {

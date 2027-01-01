@@ -7,6 +7,16 @@
   const media = 'img[src],img[srcset],iframe[src],video[src],video[poster],audio[src],video source[src],audio source[src],picture source[srcset],script[src]';
   const resourceTags = new Set(['img','iframe','script','video','audio','source']);
   const slots = policy.slotSelector(site);
+  // Start the in-tab reader independently of the browser worker when we
+  // already know the user's pause and site settings. start() is idempotent.
+  if (api.runtime.getManifest?.().background?.service_worker) {
+    const key = 'articleOff:' + site;
+    api.storage.local.get(['readerPausesV1',key]).then(settings => {
+      const paused = settings.readerPausesV1;
+      if (Array.isArray(paused) && !paused.includes(site) && settings[key] !== true)
+        globalThis.ZapArticles?.start();
+    }).catch(()=>{});
+  }
   api.runtime.sendMessage({kind:'load'}).then(status => {
     if (status?.ok && status.articles !== false) globalThis.ZapArticles?.start();
     if (status?.ok && policy.learnableSite(site)) observeSlots();
@@ -268,8 +278,25 @@
       return result;
     });
   }
-  api.runtime.onMessage.addListener((message, sender) => {
-    if (message?.kind !== 'choose' || sender.id !== api.runtime.id) return;
+  api.runtime.onMessage.addListener((message, sender, answer) => {
+    if (!api.runtime.id || sender?.id !== api.runtime.id) return;
+    if (message?.kind === 'readerStatus' || message?.kind === 'openReader') {
+      if (window.top !== window || !site || message.site !== site || policy.host(location.href) !== site ||
+          (sender.url && sender.url !== api.runtime.getURL('popup.html'))) return;
+      const open = message.kind === 'openReader';
+      const key = 'articleOff:' + site;
+      const reply = value => answer(open ? {opened:value} : {available:value});
+      // Recheck the live site pause and opt-out even if the tab has not reloaded.
+      Promise.all([api.runtime.sendMessage({kind:'canChoose'}), api.storage.local.get(key)])
+        .then(([state,values]) => {
+          const reader = globalThis.ZapArticles;
+          const ready = state?.ok === true && !state.paused && values[key] !== true &&
+            reader?.available() === true;
+          reply(ready && (!open || reader.openReader() === true));
+        }).catch(() => reply(false));
+      return true;
+    }
+    if (message?.kind !== 'choose') return;
     const element = message.frame ? frameFor(message.frameHost) :
       recent && performance.now() - recent.time < 30000 ? recent.element.deref() : null;
     recent = null;

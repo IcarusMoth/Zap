@@ -19,6 +19,29 @@ stream_hits = []
 stream_path = "/ondemand/dash/content/42/vid/show/streams/fixture/manifest.mpd"
 tracker_path = "/ondemand/dash/content/42/vid/show/streams/fixture/tracking"
 
+# Headless Firefox has no clickable toolbar. Run the actual popup document
+# inside the disposable XPI, preserving its origin, tab query and messaging.
+READER_TOOLBAR = b"""
+browser.tabs.onUpdated.addListener((id, change, tab) => {
+  if (change.status !== 'complete' || !tab.url) return;
+  const target = new URL(tab.url);
+  if (target.hostname !== 'publisher.test' || target.pathname !== '/article-manual') return;
+  setTimeout(() => {
+    const popup = document.createElement('iframe');
+    popup.src = browser.runtime.getURL('popup.html');
+    document.body.append(popup);
+    let attempts = 0;
+    const timer = setInterval(() => {
+      const button = popup.contentDocument?.getElementById('openReader');
+      if (button && !button.disabled && !button.closest('[hidden]')) {
+        clearInterval(timer);
+        button.click();
+      } else if (++attempts === 60) clearInterval(timer);
+    }, 50);
+  }, 500);
+});
+"""
+
 # The page itself snapshots the very first assignment. Reading it from
 # WebDriver after navigation could mask a late hook or an isolated-world hook.
 PLAYER = b"""<!doctype html><script>
@@ -116,6 +139,16 @@ window.addEventListener('load', () => setTimeout(() => {
   document.querySelector('article').insertAdjacentHTML('beforeend', paragraph.repeat(32));
 }, 300));
 </script>"""
+            mime = "text/html"
+        elif self.path in ("/article-manual", "/article-shortened", "/article-replaced"):
+            paragraphs = "".join(
+                f"<p>Station {i} serves the waterfront loop. A new tram shelter will protect riders "
+                "waiting for the late service. The council scheduled a public review of station "
+                "access and pedestrian crossings at the town hall next Thursday.</p>" for i in range(1, 19)
+            ).encode()
+            payload = (b"<!doctype html><title>Waterfront transit</title>"
+                       b"<style>article{max-width:600px;margin:auto;font:18px/1.6 sans-serif}</style>"
+                       b"<main><article><h1>Waterfront transit</h1>" + paragraphs + b"</article></main>")
             mime = "text/html"
         elif self.path == "/article-reader":
             paragraphs = "".join(
@@ -289,6 +322,66 @@ def check_late_article(command, url, installed):
     assert moved > 100 if installed else moved == 0, (url, installed, moved)
 
 
+def reader_element(command, selector):
+    host = command("WebDriver:FindElement", using="css selector", value="dialog[open][data-zap-reader] > div")["value"]
+    shadow = command("WebDriver:GetShadowRoot", id=next(iter(host.values())))["value"]
+    return command("WebDriver:FindElementFromShadowRoot", shadowRoot=next(iter(shadow.values())),
+                   using="css selector", value=selector)["value"]
+
+
+def check_plain_reader(command, article):
+    def run(script, *args):
+        return command("WebDriver:ExecuteScript", script=script, args=list(args), newSandbox=True)["value"]
+
+    def wait_for(script):
+        for _ in range(100):
+            if run(script):
+                return
+            time.sleep(0.05)
+        raise AssertionError((case, script))
+
+    opened = "return !!document.querySelector('dialog[data-zap-reader]:modal');"
+    for case in ("manual", "shortened", "replaced"):
+        command("WebDriver:Navigate", url=article + "-" + case)
+        assert run("""window.originalLines = Array.from(document.querySelectorAll('article p'), p=>p.innerText);
+            return window.originalLines.length===18 && !document.querySelector('dialog,[role=dialog]');""")
+        if case != "manual":
+            # Let the full article render first. No popup or page lock is introduced.
+            time.sleep(0.55)
+            assert not run(opened)
+            run("""const root=document.querySelector('article');
+                const [heading,first,second]=root.children;
+                if(arguments[0]) {
+                  heading.textContent='Coastal weather outlook';
+                  first.textContent='The weather service expects a moderate breeze tomorrow morning.';
+                  second.textContent='Fishermen should prepare for rough seas in the afternoon.';
+                }
+                root.replaceChildren(heading,first,second);""", case == "replaced")
+            if case == "replaced":
+                time.sleep(1)
+                assert not run(opened), "An unrelated story triggered the previous reader"
+                continue
+        wait_for(opened)
+        body = reader_element(command, "article")
+        assert run("""const lines=Array.from(arguments[0].querySelectorAll('p'), p=>p.innerText);
+            return lines.length===18 && lines.every((text,i)=>text===window.originalLines[i]);""", body), case
+        command("WebDriver:PerformActions", actions=[{"type":"key", "id":"keyboard", "actions":[
+            {"type":"keyDown", "value":"\ue010"}, {"type":"keyUp", "value":"\ue010"}
+        ]}])
+        wait_for("""const d=document.querySelector('dialog[data-zap-reader]:modal');
+            return d && d.scrollTop>100 && d.scrollHeight-d.clientHeight-d.scrollTop<2;""")
+        assert run("""const rect=arguments[0].lastElementChild.getBoundingClientRect();
+            return rect.top>=0 && rect.bottom<=innerHeight;""", body)
+        if case == "manual":
+            command("WebDriver:PerformActions", actions=[{"type":"key", "id":"keyboard", "actions":[
+                {"type":"keyDown", "value":"\ue00c"}, {"type":"keyUp", "value":"\ue00c"}
+            ]}])
+        else:
+            run("arguments[0].click();", reader_element(command, "button"))
+        wait_for("return !document.querySelector('dialog[data-zap-reader]');")
+        assert run("return document.querySelectorAll('article p').length;") == (18 if case == "manual" else 2)
+
+
 def check_reader(command, url, installed):
     def run(script):
         return command("WebDriver:ExecuteScript", script=script, args=[], newSandbox=True)["value"]
@@ -323,10 +416,7 @@ def check_reader(command, url, installed):
           getComputedStyle(d.firstElementChild).backgroundColor==='rgb(11, 11, 12)' &&
           getComputedStyle(d).scrollBehavior==='auto';""")
     # The driver can inspect the isolated reader on this synthetic fixture.
-    host = command("WebDriver:FindElement", using="css selector", value=reader+" > div")["value"]
-    shadow = command("WebDriver:GetShadowRoot", id=next(iter(host.values())))["value"]
-    line = command("WebDriver:FindElementFromShadowRoot", shadowRoot=next(iter(shadow.values())),
-                   using="css selector", value="article p:last-child")["value"]
+    line = reader_element(command, "article p:last-child")
     assert command("WebDriver:ExecuteScript", args=[line], newSandbox=True, script="""
         const p=arguments[0], css=getComputedStyle(p);
         return p.textContent.startsWith('At stop 83,') && css.color==='rgb(230, 230, 231)' &&
@@ -432,6 +522,8 @@ def test(work, server, cleanup):
     with zipfile.ZipFile(ROOT / "dist/Zap-firefox.zip") as src, zipfile.ZipFile(addon, "w") as out:
         for f in src.namelist():
             data = src.read(f)
+            if f == "background.js":
+                data += READER_TOOLBAR
             # Remap only the packaged scripts' origin checks and matches in
             # this disposable XPI. Exercise the real registration code.
             if f in ("youtube-registration.js", "youtube-response.js", "youtube-player.js"):
@@ -536,6 +628,8 @@ def test(work, server, cleanup):
             print("PASS Firefox article dialog removal, scrolling and inline subscription preservation", flush=True)
             check_reader(command, article + "-reader", True)
             print("PASS Firefox rendered article reader, wheel scrolling, Escape and original page scrolling", flush=True)
+            check_plain_reader(command, article)
+            print("PASS Firefox toolbar reader, silent shortening, complete paragraph order and unrelated story", flush=True)
             after = check()
             print("Firefox fixture:",after,hits,flush=True)
             assert after == ["none","block"] and hits == ["/normal.js"]

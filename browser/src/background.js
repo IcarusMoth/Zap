@@ -7,6 +7,21 @@ const menuId = 'zap-choose';
 const menu = api.contextMenus || api.menus;
 const key = host => 'hidden:' + host;
 const skipKey = host => 'ignored:' + host;
+// Chromium can delay a message to a cold service worker until after an
+// article has changed. Mirror only explicit site pauses, never page visits.
+const readerPauses = 'readerPausesV1';
+// Modern Chrome also exposes the browser namespace. Use the actual
+// background type from the package, not the name of the API object.
+const mirrorPauses = !!api.runtime.getManifest?.().background?.service_worker;
+let indexedPauses = false;
+async function cachePauses(pauses) {
+  const sites = [...pauses.keys()].sort();
+  const prior = (await api.storage.local.get(readerPauses))[readerPauses];
+  if (JSON.stringify(prior) !== JSON.stringify(sites)) {
+    await api.storage.local.set({[readerPauses]:sites});
+  }
+  indexedPauses = true;
+}
 async function articlesEnabled(site) {
   const key = 'articleOff:' + site;
   return (await api.storage.local.get(key))[key] !== true;
@@ -37,7 +52,7 @@ let catalog, baked;
 const sharing = globalThis.ZapSharing?.create(api,policy,()=>{catalog=null;});
 function indexRules() {
   if (!catalog) {
-    catalog = dnr.getDynamicRules().then(rules => {
+    catalog = dnr.getDynamicRules().then(async rules => {
       const pauses = new Map(), sources = new Map(), used = new Set();
       for (const entry of rules) {
         used.add(entry.id);
@@ -53,6 +68,7 @@ function indexRules() {
         if (!pauses.has(match[1])) pauses.set(match[1], []);
         pauses.get(match[1]).push(entry.id);
       }
+      if (mirrorPauses && !indexedPauses) await cachePauses(pauses).catch(()=>{});
       return {pauses, sources, used};
     }).catch(error => { catalog = null; throw error; });
   }
@@ -98,13 +114,24 @@ async function setPause(site, pause) {
   let id = 1;
   while (used.has(id) || used.has(id + 1)) id += 2;
   const addRules = pause ? policy.allowRules(site, id) : [];
-  await change(removeRuleIds, addRules);
-  if (globalThis.ZapYouTube?.supports(site)) {
-    try { await updatePlayerScripts(); }
-    catch (error) {
-      await change(addRules.map(rule=>rule.id), prior);
-      await updatePlayerScripts().catch(()=>{});
-      throw error;
+  // Invalidate before editing DNR. An interruption or failed write must leave
+  // content scripts waiting for the authoritative background decision.
+  if (mirrorPauses) await api.storage.local.remove(readerPauses);
+  try {
+    await change(removeRuleIds, addRules);
+    if (globalThis.ZapYouTube?.supports(site)) {
+      try { await updatePlayerScripts(); }
+      catch (error) {
+        await change(addRules.map(rule=>rule.id), prior);
+        await updatePlayerScripts().catch(()=>{});
+        throw error;
+      }
+    }
+  } finally {
+    if (mirrorPauses) {
+      indexedPauses=false;
+      catalog=null;
+      await indexRules().catch(()=>{});
     }
   }
 }
@@ -295,6 +322,7 @@ api.runtime.onMessage.addListener((message, sender, answer) => {
 // Repair missing registrations after an unpacked extension reload or an
 // interrupted update, even when the browser does not emit onInstalled.
 updatePlayerScripts().catch(()=>{});
+if (mirrorPauses) indexRules().catch(()=>{});
 
 sharing?.start(() => {
   edits = edits.then(()=>sharing.check(updatePlayerScripts)).catch(()=>{});

@@ -6,23 +6,108 @@
 @interface PlayerCheck : NSObject <WKNavigationDelegate>
 @property BOOL streaming;
 @property BOOL article;
+@property BOOL reader;
+@property BOOL headline;
+@property BOOL manual;
 @property BOOL off;
 @property BOOL toggle;
 @end
 
 @implementation PlayerCheck
+- (void)checkReader:(WKWebView *)view {
+    NSString *test =
+        @"const assert=(ok,message)=>{if(!ok)throw Error(message)};"
+         "const tick=()=>new Promise(r=>setTimeout(r,20));"
+         "const reader=()=>document.querySelector('dialog[open][data-zap-reader]');"
+         "const main=document.querySelector('main'), story=document.querySelector('article');"
+         "const original=Array.from(story.querySelectorAll('p:not([hidden])'),p=>p.innerText);"
+         "assert(original.length===32 && !reader(),'initial story');"
+         "assert(window.settingKey==='articleOff:publisher.test','site permission');"
+         "window.paint();"
+         "const request=(kind,site='publisher.test',id='test')=>window.send({kind,site},id);"
+         "if(off || manual){"
+         " const status=await request('readerStatus');"
+         " assert(!!status?.available===!off && !reader(),'checking availability changed the page');"
+         " if(off)assert(!(await request('openReader'))?.opened && !reader(),'manual reader ignored opt-out');"
+         "}"
+         "let clicks=0;"
+         "if(manual){"
+         " await request('openReader','other.test');await request('openReader','publisher.test','foreign');"
+         " assert(!reader(),'wrong tab or sender opened reader');"
+         " assert((await request('openReader'))?.opened,'manual open failed');"
+         " await tick();"
+         "}else{"
+         // Emulate a publisher replacing the story immediately after the first render.
+         "for(const p of [...story.querySelectorAll('p')].slice(headline?0:6))p.remove();"
+         "if(headline)story.replaceWith(story.cloneNode(true));"
+         "main.inert=true; main.style.cssText='position:fixed;inset:0;overflow:hidden';"
+         "const signIn=document.createElement('section');"
+         "signIn.setAttribute('role','dialog');signIn.style.cssText='position:fixed;inset:0';"
+         "signIn.innerHTML='<h2>Sign in</h2><form><input type=password></form>';"
+         "document.body.append(signIn);await tick();"
+         "assert(!reader() && main.inert && signIn.getClientRects().length,'sign-in must remain visible');"
+         "signIn.remove();"
+         "const panel=document.createElement('section');"
+         "panel.id='gateway-content';panel.setAttribute('role','dialog');"
+         "panel.style.cssText='position:relative;top:50vh;height:50vh';"
+         "panel.innerHTML='<h2>Choose a plan</h2><p>Subscribe to continue reading.</p>' +"
+         "'<label><input name=term type=radio checked>Monthly $5 per month</label>' +"
+         "'<label><input name=term type=radio>Annual $50 per year</label><button>Continue</button>' +"
+         "'<small>Billing preferences</small>';"
+         "panel.addEventListener('click',()=>clicks++);document.body.append(panel);"
+         "await tick();window.paint();await tick();"
+         "assert(panel.getClientRects().length && main.inert && !clicks,'publisher controls changed');"
+         "if(off){assert(!reader() && !window.readerRoot,'reader ignored opt-out');return true;}"
+         "}"
+         "const dialog=reader(), root=window.readerRoot;"
+         "assert(dialog?.matches(':modal') && root?.mode==='closed','missing isolated reader');"
+         "const lines=root.querySelectorAll('article p'),last=lines[lines.length-1];"
+         "assert(lines.length===original.length && original.every((s,i)=>s===lines[i].innerText),'text changed');"
+         "const style=getComputedStyle(last);"
+         "assert(style.color==='rgb(230, 230, 231)' && style.webkitTextFillColor===style.color &&"
+         " getComputedStyle(last.parentElement).backgroundColor==='rgb(11, 11, 12)' &&"
+         " getComputedStyle(dialog).scrollBehavior==='auto','reader colors or scroll behavior');"
+         "dialog.scrollTop=dialog.scrollHeight;await tick();"
+         "const end=dialog.scrollTop;"
+         "assert(end>innerHeight && last.getBoundingClientRect().bottom<=innerHeight+1 &&"
+         " last.getBoundingClientRect().bottom>0,'last paragraph not reachable');"
+         "for(let i=0;i<4;i++){main.className='version-'+i;await tick();window.paint();"
+         " assert(reader()===dialog && Math.abs(dialog.scrollTop-end)<2,'reader moved');}"
+         "root.querySelector('button').click();"
+         "for(let i=0;i<20 && dialog.isConnected;i++)await tick();"
+         "assert(!dialog.isConnected && !reader() && !clicks,'return to page');"
+         "assert(main.querySelectorAll('article p:not([hidden])').length===(manual?32:headline?0:6),'story was rewritten');"
+         "return true;";
+    [view callAsyncJavaScript:test arguments:@{@"off":@(self.off),@"headline":@(self.headline),@"manual":@(self.manual)} inFrame:nil
+        inContentWorld:WKContentWorld.defaultClientWorld completionHandler:^(id result,NSError *error) {
+            if (error || ![result isEqual:@YES]) {
+                NSLog(@"Reader check failed (off=%d, headline=%d, manual=%d): %@",self.off,self.headline,self.manual,error);
+                exit(2);
+            }
+            puts(self.off ? "PASS WebKit reader site opt-out." :
+                 self.manual ? "PASS WebKit manual reader from the toolbar message through the final paragraph." :
+                 self.headline ? "PASS WebKit full reader after replacement with a headline only." :
+                 "PASS WebKit reader text through final paragraph, contrast, scrolling, protected login and return.");
+            exit(0);
+        }];
+}
+
 - (void)webView:(WKWebView *)view didFinishNavigation:(WKNavigation *)navigation {
+    if (self.reader) { [self checkReader:view]; return; }
     if (self.article || self.toggle) {
         NSString *test = self.toggle ?
             @"const panel=document.getElementById('articlePanel'), button=document.getElementById('articleOption');"
+             "const open=document.getElementById('openReader');"
              "const wait=()=>new Promise(r=>setTimeout(r,30));"
              "await wait();"
-             "if(panel.hidden || document.getElementById('site').textContent!=='publisher.test')return false;"
+             "if(panel.hidden || open.hidden || opens!==0 || document.getElementById('site').textContent!=='publisher.test')return false;"
              "button.click();await wait();"
              "if(button.getAttribute('aria-checked')!=='false'||!settings['articleOff:publisher.test']"
-             "||document.getElementById('reload').hidden) return false;"
+             "||!open.hidden || document.getElementById('reload').hidden) return false;"
              "button.click();await wait();"
-             "return button.getAttribute('aria-checked')==='true'&&Object.keys(settings).length===0;"
+             "if(open.hidden || open.disabled || opens!==0) return false;"
+             "open.click();await wait();"
+             "return opens===1 && button.getAttribute('aria-checked')==='true'&&Object.keys(settings).length===0;"
         :
             @"const visible=e=>e && e.isConnected && getComputedStyle(e).visibility!=='hidden' && e.getClientRects().length>0;"
              "const wait=()=>new Promise(r=>setTimeout(r,35));"
@@ -44,7 +129,7 @@
                     NSLog(@"Article check failed (off=%d, toolbar=%d): %@",self.off,self.toggle,error);
                     exit(2);
                 }
-                puts(self.toggle ? "PASS WebKit toolbar opt-out and restore." :
+                puts(self.toggle ? "PASS WebKit toolbar opt-out, restore and manual reader command." :
                      self.off ? "PASS WebKit article site opt-out." :
                      "PASS WebKit article overlay, scroll restoration and unaffected login.");
                 exit(0);
@@ -117,8 +202,11 @@
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         BOOL streaming = argc==3 && strcmp(argv[2],"--streaming")==0;
-        BOOL off = argc==3 && strcmp(argv[2],"--article-off")==0;
-        BOOL article = off || (argc==3 && strcmp(argv[2],"--article")==0);
+        BOOL headline = argc==3 && strcmp(argv[2],"--reader-headline")==0;
+        BOOL manual = argc==3 && strcmp(argv[2],"--reader-manual")==0;
+        BOOL reader = headline || manual || (argc==3 && (strcmp(argv[2],"--reader")==0 || strcmp(argv[2],"--reader-off")==0));
+        BOOL off = argc==3 && (strcmp(argv[2],"--article-off")==0 || strcmp(argv[2],"--reader-off")==0);
+        BOOL article = reader || off || (argc==3 && strcmp(argv[2],"--article")==0);
         BOOL toggle = argc==3 && strcmp(argv[2],"--article-toggle")==0;
         if (argc != 2 && !streaming && !article && !toggle) return 1;
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyProhibited];
@@ -127,6 +215,23 @@ int main(int argc, const char *argv[]) {
         NSString *path = @(argv[1]);
         NSData *data = [NSData dataWithContentsOfFile:[path stringByAppendingPathComponent:@"manifest.json"]];
         NSDictionary *manifest = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (reader) {
+            // Offscreen WebKit has no foreground tab or animation frames. Supply
+            // a deterministic first frame in the test's isolated world only.
+            NSString *fixture =
+                @"Object.defineProperty(document,'hidden',{value:false});"
+                 "const frames=new Map();let nextFrame=0;"
+                 "window.requestAnimationFrame=fn=>{frames.set(++nextFrame,fn);return nextFrame};"
+                 "window.cancelAnimationFrame=id=>frames.delete(id);"
+                 "window.paint=()=>{const batch=[...frames.values()];frames.clear();"
+                 " for(const fn of batch)fn(performance.now())};"
+                 "const attach=Element.prototype.attachShadow;"
+                 "Element.prototype.attachShadow=function(options){"
+                 " const root=attach.call(this,options);window.readerRoot=root;return root};";
+            [config.userContentController addUserScript:[[WKUserScript alloc]
+                initWithSource:fixture injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                forMainFrameOnly:YES inContentWorld:WKContentWorld.defaultClientWorld]];
+        }
         for (NSDictionary *script in manifest[@"content_scripts"]) {
           for (NSString *name in script[@"js"]) {
             if (toggle || [name hasPrefix:@"playback"] != streaming || [name hasPrefix:@"articles"] != article) continue;
@@ -148,8 +253,11 @@ int main(int argc, const char *argv[]) {
                 wrapped = source;
                 if ([name isEqual:@"articles-safari.js"]) {
                     wrapped = [NSString stringWithFormat:
-                        @"globalThis.browser={runtime:{id:'test',onMessage:{addListener:fn=>"
-                         "fn({kind:'articleSite'},{id:'test'},v=>window.site=v.site)}},"
+                        @"globalThis.browser={runtime:{id:'test',onMessage:{addListener:fn=>{"
+                         "window.send=async(msg,id)=>{let reply;const result=fn(msg,{id},v=>reply=v);"
+                         "if(result===true)for(let i=0;i<20 && !reply;i++)await new Promise(r=>setTimeout(r,10));"
+                         "return reply??result};"
+                         "fn({kind:'articleSite'},{id:'test'},v=>window.site=v.site)}}},"
                          "storage:{local:{get:async key=>{window.settingKey=key;return {[key]:%@};}}}};\n%@",
                          off ? @"true" : @"false",source];
                 }
@@ -172,8 +280,13 @@ int main(int argc, const char *argv[]) {
             NSString *source = [NSString stringWithContentsOfFile:[path stringByAppendingPathComponent:@"articles-toggle.js"]
                                                            encoding:NSUTF8StringEncoding error:nil];
             if (!source) return 1;
-            NSString *wrapped = [@"globalThis.settings={};globalThis.browser={"
-                                 "tabs:{query:async()=>[{id:1}],sendMessage:async()=>({site:'publisher.test'})},"
+            NSString *wrapped = [@"globalThis.settings={};globalThis.opens=0;globalThis.browser={"
+                                 "tabs:{query:async()=>[{id:1}],sendMessage:async(id,msg,opts)=>{"
+                                 "if(id!==1 || opts?.frameId!==0)throw Error('wrong tab or frame');"
+                                 "if(msg.kind==='articleSite')return {site:'publisher.test'};"
+                                 "if(msg.site!=='publisher.test')throw Error('wrong site');"
+                                 "if(msg.kind==='readerStatus')return {available:true};"
+                                 "if(msg.kind==='openReader'){opens++;return {opened:true}}}},"
                                  "storage:{local:{get:async()=>settings,set:async values=>Object.assign(settings,values),"
                                  "remove:async key=>delete settings[key]}}};\n" stringByAppendingString:source];
             [config.userContentController addUserScript:[[WKUserScript alloc]
@@ -185,10 +298,24 @@ int main(int argc, const char *argv[]) {
             initWithFrame:NSMakeRect(0, 0, 480, 320) configuration:config];
         delegate.streaming = streaming;
         delegate.article = article;
+        delegate.reader = reader;
+        delegate.headline = headline;
+        delegate.manual = manual;
         delegate.off = off;
         delegate.toggle = toggle;
         view.navigationDelegate = delegate;
-        if (article) {
+        if (reader) {
+            NSMutableString *html = [NSMutableString stringWithString:
+              @"<!doctype html><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'\">"
+               "<style>dialog,dialog>div{background:white!important;color:white!important;"
+               "-webkit-text-fill-color:white!important;scroll-behavior:smooth!important}</style>"
+               "<main><article><h1>Route review</h1>"];
+            for (int i=1;i<=32;i++) [html appendFormat:
+               @"<p>At station %d, the council discussed plans for a wider platform and access to the new tram line. "
+                "Residents requested a new crossing near the entrance.</p>",i];
+            [html appendString:@"<p hidden>Hidden material must be excluded.</p></article></main>"];
+            [view loadHTMLString:html baseURL:[NSURL URLWithString:@"https://publisher.test/article"]];
+        } else if (article) {
             NSMutableString *html = [NSMutableString stringWithString:
               @"<!doctype html><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'\">"
                "<meta property='og:type' content='article'><body style='overflow:hidden'><article><h1>Test article</h1>"];

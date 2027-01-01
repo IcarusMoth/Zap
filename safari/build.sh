@@ -42,4 +42,8 @@ if [[ "${CHECK_PLAYER:-0}" = 1 ]]; then
     .build/player-check "$web/Contents/Resources" --article
     .build/player-check "$web/Contents/Resources" --article-off
     .build/player-check "$web/Contents/Resources" --article-toggle
+    .build/player-check "$web/Contents/Resources" --reader
+    .build/player-check "$web/Contents/Resources" --reader-headline
+    .build/player-check "$web/Contents/Resources" --reader-manual
+    .build/player-check "$web/Contents/Resources" --reader-off
 fi

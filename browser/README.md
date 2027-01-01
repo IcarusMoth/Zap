@@ -29,7 +29,9 @@ Use the desktop **Exceptions** control for a single network hostname. The toolba
 
 **Hide subscription popups** is on by default. Zap looks for subscription offers over readable articles across publishers. It recognizes dialogs, sliding panels, labeled frames and standalone plan choices. It rechecks when the article loads after the prompt and restores scrolling on the page or the container around the article. Some prompts may flash briefly or go unrecognized.
 
-If a subscription prompt replaces an article with a substantially shorter preview, Zap can open a text reader in the same tab. The reader uses the longest version it saw rendered on that page. Choose **Back to page** or press **Escape** to close it. It omits images and interactive elements. If the browser only displayed an excerpt, Zap cannot supply missing text or change account access.
+Zap can open a text reader when an article shrinks to a preview, even if the site leaves only a headline or one paragraph. Without a recognizable offer, Zap waits for the layout to settle and checks that the same story has lost most of its paragraphs. If the reader does not open automatically, select **Open reader** in the extension popup. The button appears when Zap has a readable copy for the current article and filtering is enabled.
+
+The reader uses the longest version Zap saw rendered on that page. Choose **Back to page** or press **Escape** to close it and discard the copy. Reload to start over. The reader omits images and interactive elements. If the browser only displayed an excerpt, Zap cannot supply missing text or change account access.
 
 Zap leaves inline offers, checkout forms, sign-in screens and consent dialogs alone. It does not select a plan.
 
@@ -96,6 +98,6 @@ Run `node browser/tests/dynamic.cjs` with Playwright to check dynamic ad detecti
 
 Run `node browser/tests/filter-updates-chromium.cjs` with Playwright to exercise the compiled matcher and verify filter scope, version reuse, grouped removals and rollback in a temporary offline profile.
 
-Run `node browser/tests/articles-chromium.cjs` with Playwright to check initial and late subscription prompts, native dialogs, frames, scrolling, reused account forms, site exceptions and pause behavior on offline fixtures. `python3 browser/tests/firefox.py` also tests a sliding subscription panel with plan choices and measures wheel scrolling inside a fixed container.
+Run `node browser/tests/articles-chromium.cjs` with Playwright to check initial and late subscription prompts, short previews, headline-only replacements, navigation, frames, scrolling, reused account forms, site exceptions and pause behavior on offline fixtures. `python3 browser/tests/firefox.py` also tests the toolbar reader, silent shortening, paragraph order and scrolling through the last paragraph.
 
 The Playwright tests `shared-chromium.cjs` and `sponsors-chromium.cjs` run with disposable profiles. The first uses the staged ZapDNS binary in the Mac bundle. The second uses an offline SponsorBlock response. Set `ZAP_FIXTURE_BRIDGE=1` in the Firefox test to exercise the local bridge with a temporary uniquely named native manifest.

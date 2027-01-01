@@ -132,3 +132,33 @@ assert.equal(detects().length,2);
 assert.equal(detects().at(-1).sources[0].prefix,'/api/ads/');
 assert(!/private|sensitive|unrelated/.test(JSON.stringify(calls)));
 console.log('PASS automatic Zap, Undo, frame, stale-item and dynamic slot discovery safeguards');
+
+// A delayed background reply must not cost the first render. When the
+// migration has not completed, wait for the authoritative pause decision.
+for (const [prefs,expected] of [
+  [{readerPausesV1:[]},1],
+  [{readerPausesV1:['other.test']},1],
+  [{readerPausesV1:['publisher.test']},0],
+  [{readerPausesV1:[], 'articleOff:publisher.test':true},0],
+  [{},0]
+]) {
+  let starts=0;
+  const site = 'publisher.test';
+  const fixture = vm.createContext({
+    URL, location:{hostname:site}, window:{addEventListener(){}},
+    ZapArticles:{start(){starts++;}},
+    browser:{
+      runtime:{getManifest:()=>({background:{service_worker:'background.js'}}),
+        onMessage:{addListener(){}},sendMessage:()=>new Promise(()=>{})},
+      storage:{local:{get:async keys=>{
+        assert.deepEqual([...keys],['readerPausesV1','articleOff:'+site]);
+        return prefs;
+      }}}
+    }
+  });
+  vm.runInContext(src('policy'),fixture);
+  vm.runInContext(src('content'),fixture);
+  await tick();
+  assert.equal(starts,expected);
+}
+console.log('PASS reader startup before a delayed worker reply, pause, opt-out and first-run safeguards');
