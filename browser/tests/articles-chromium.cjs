@@ -9,10 +9,11 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'zap-article-'));
 const origin = 'https://publisher.test';
 const other = 'https://other.test';
 
-const copy = Array.from({length:16}, (_, i) =>
+const articleCopy = count => Array.from({length:count}, (_, i) =>
   '<p>At stop ' + (i + 1) + ', the new tram line will connect the station to the riverside path. ' +
   'The city plans to publish the weekday timetable after the next round of safety checks. ' +
   'A public meeting at the library will cover access to the platforms and nearby crossings.</p>').join('');
+const copy = articleCopy(16);
 const story = '<main><article><h1>Tram route expansion enters final review</h1>' +
   '<div itemprop="articleBody">' + copy + '</div>' +
   '<aside id="inline" class="subscription-offer">Subscribe for unlimited access</aside>' +
@@ -30,6 +31,33 @@ const late = '<div id="shade" class="paywall-overlay"><section id="prompt" class
 const gateway = '<div id="shade" class="scrim"></div>' +
   '<section id="prompt" data-testid="gateway-content"><h2>Keep reading</h2>' +
   '<button data-action>Subscribe</button><button id="close">Not now</button></section>';
+const plans = '<h2>Subscribe to continue reading</h2>' +
+  '<div role="radiogroup" aria-label="Choose your subscription">' +
+  '<label><input type="radio" name="plan" value="monthly" checked><span>Monthly</span> <b>$5 per month</b></label>' +
+  '<label><input type="radio" name="plan" value="annual"><span>Annual</span> <b>$48 per year</b></label></div>' +
+  '<button type="button" data-action><span>Subscribe</span></button>';
+const disclosure = '<small>Includes our weekly newsletter. Your payment renews each billing cycle. ' +
+  'You can cancel your subscription at any time.</small>';
+const planPanel = contents => '<div id="shade" class="scrim"></div>' +
+  '<section id="prompt" data-testid="gateway-content" role="dialog" aria-modal="true">' +
+  contents + '</section>';
+const readerPanel = '<section data-testid="gateway-content" role="dialog" aria-modal="true" ' +
+  'style="position:relative;top:50vh;height:50vh;overflow:auto;background:white">' +
+  '<p>Subscribe to continue reading this article.</p>' +
+  '<label><input type="radio" name="term" checked>Monthly <b>$6 per month</b></label>' +
+  '<label><input type="radio" name="term">Annual <b>$60 per year</b></label>' +
+  '<button data-action>Continue</button><small>Your payment renews automatically. ' +
+  '<a data-action href="/preferences">Preferences</a></small></section>';
+const protectedSteps = {
+  checkout: '<h2>Complete your subscription</h2><form><input autocomplete="cc-number">' +
+    '<button data-action>Pay now</button></form>',
+  management: '<h2>Manage subscription</h2><form><select><option>Monthly</option></select>' +
+    '<button data-action>Cancel your subscription</button></form>',
+  payment: '<h2>Select a payment method</h2><label><input type="radio" name="method">Card</label>' +
+    '<label><input type="radio" name="method">Bank account</label><button data-action>Subscribe now</button>',
+  consent: '<h2>Review your privacy choices</h2><button data-action>Accept all</button>' +
+    '<button data-action>Reject all</button>'
+};
 const framed = title => '<div id="shade" class="tp-backdrop"></div>' +
   '<div id="prompt" class="tp-modal"><iframe title="' + title + '"></iframe></div>';
 function documentHTML(content, popup='') {
@@ -44,7 +72,7 @@ function documentHTML(content, popup='') {
     <script>
       window.actions = [];
       document.addEventListener('click', event => {
-        if (event.target.matches('[data-action]')) actions.push('action');
+        if (event.target.closest('[data-action],input[type=radio]')) actions.push('action');
         if (event.target.id === 'close') {
           actions.push('close');
           document.querySelector('#prompt').remove();
@@ -63,6 +91,10 @@ const pages = new Map([
   ['/next', documentHTML(story)],
   ['/hydrated', documentHTML(story.replace(copy,''), subscription)],
   ['/gateway', documentHTML(story, gateway)],
+  ['/plans', documentHTML(story, planPanel(plans))],
+  ['/disclosures', documentHTML(story, planPanel(plans + disclosure))],
+  ...Object.entries(protectedSteps).map(([name, controls]) =>
+    ['/step-' + name, documentHTML(story, planPanel(plans + disclosure + controls))]),
   ['/frame', documentHTML(story, framed('Subscription paywall'))],
   ['/frame-alone', documentHTML(story, '<iframe id="prompt" title="Subscribe to continue reading"></iframe>')],
   ['/link', documentHTML(story, '<section id="prompt"><h2>Read the rest of this story</h2>' +
@@ -120,11 +152,139 @@ async function preserved(page, route) {
   await page.goto(origin + route);
   // Give any delayed scan time to run before asserting that the popup survived.
   await page.waitForTimeout(800);
+  await assertProtected(page, route);
+}
+async function assertProtected(page, route) {
   assert.ok(await page.locator('#prompt').isVisible(), route + ' dialog disappeared');
   assert.ok(await page.locator('#shade').isVisible(), route + ' backdrop disappeared');
   assert.deepEqual(await page.evaluate(() => [document.documentElement,document.body]
     .map(el => getComputedStyle(el).overflowY)), ['hidden','hidden'], route + ' scroll lock modified');
   assert.deepEqual(await page.evaluate(() => actions), [], route + ' control clicked');
+}
+
+async function checkPlans(page) {
+  // The same drawer can render disclosures immediately or after the plan picker.
+  await page.goto(origin + '/disclosures');
+  await readable(page);
+  for (const [name, controls] of Object.entries(protectedSteps)) {
+    await preserved(page, '/step-' + name);
+    await page.goto(origin + '/plans');
+    const panel = page.locator('#prompt');
+    await panel.waitFor({state:'hidden',timeout:3000});
+    await panel.evaluate((el, html) => el.insertAdjacentHTML('beforeend',html), disclosure);
+    await readable(page);
+    assert.deepEqual(await panel.locator('input[type=radio]').evaluateAll(inputs =>
+      inputs.map(input => input.checked)), [true,false], 'Zap changed the selected plan');
+    assert.deepEqual(await page.evaluate(() => actions), [], 'Zap clicked a subscription control');
+    // Genuine controls can appear below the same offer without replacing its heading.
+    await panel.evaluate((el, html) => el.insertAdjacentHTML('beforeend',html), controls);
+    await panel.waitFor({state:'visible',timeout:2000});
+    await assertProtected(page, name);
+  }
+}
+
+async function checkReader(page, count, optedOut=false) {
+  // Serve both the complete article and the preview at the same URL. No reader
+  // content from one document should survive navigation to another.
+  const hidden = '<p hidden>This hidden paragraph must never appear in the temporary reader.</p>';
+  const publisherCSS = '<style>dialog,dialog>div{background:white!important;color:white!important;' +
+    'scroll-behavior:smooth!important}</style>';
+  pages.set('/reader', documentHTML(publisherCSS + '<div id="shell"><main><article><h1>Transit route review</h1>' +
+    '<div itemprop="articleBody">' + articleCopy(count) + hidden + '</div></article></main></div>'));
+  const requests = [];
+  const track = request => {
+    if (request.url()!==origin+'/favicon.ico') requests.push(request.url());
+  };
+  page.on('request',track);
+  await page.goto(origin + '/reader');
+  const reader = page.locator('dialog[open][data-zap-reader]');
+  const original = page.locator('main article p:not([hidden])');
+  await page.waitForTimeout(700);
+  assert.equal(await reader.count(), 0);
+  assert.equal(await original.count(), count);
+  assert.ok(await original.first().isVisible());
+  await page.evaluate(html => {
+    const body = document.querySelector('[itemprop="articleBody"]');
+    body.replaceChildren(...Array.from(body.children).slice(0,10));
+    document.querySelector('main').inert = true;
+    document.querySelector('#shell').style.cssText = 'position:fixed;inset:0;overflow:hidden';
+    // A publisher may reapply styles or rebuild a suppressed panel. Bound the
+    // simulation so even a hide/replace loop can finish and fail the test.
+    window.panelRestores = 0;
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('dialog[open][data-zap-reader]')) return;
+      const panel = document.querySelector('[data-testid="gateway-content"]');
+      if (panel?.getClientRects().length && getComputedStyle(panel).visibility!=='hidden') return;
+      if (++window.panelRestores === 6) observer.disconnect();
+      if (!panel) document.body.insertAdjacentHTML('beforeend', html);
+      else if (window.panelRestores % 2) panel.style.setProperty('display','block','important');
+      else panel.outerHTML = html;
+    });
+    observer.observe(document.body, {subtree:true,childList:true,attributes:true,
+      attributeFilter:['style','class','hidden','open']});
+    document.body.insertAdjacentHTML('beforeend', html);
+  }, readerPanel);
+  if (optedOut || count === 10) {
+    await page.waitForTimeout(800);
+    assert.equal(await reader.count(), 0, 'Reader opened with no prior content or after site opt-out');
+    if (optedOut) assert.ok(await page.locator('[data-testid="gateway-content"]').isVisible());
+  } else {
+    await reader.waitFor({state:'visible', timeout:4000});
+    assert.equal(await original.count(), 10);
+    // Use Chromium's test driver to check the closed shadow tree on this fixture.
+    const driver = await page.context().newCDPSession(page);
+    try {
+      const {root} = await driver.send('DOM.getDocument', {depth:-1,pierce:true});
+      function find(node, predicate) {
+        if (predicate(node)) return node;
+        for (const child of node.children || []) {
+          const match = find(child,predicate);
+          if (match) return match;
+        }
+      }
+      const dialog = find(root, n => n.nodeName==='DIALOG' && n.attributes.includes('data-zap-reader'));
+      const host = find(dialog, n => n.nodeName==='DIV' && n.shadowRoots?.[0]?.shadowRootType==='closed');
+      assert.ok(host, 'Expected an isolated reader');
+      const contains = text => !!find(host.shadowRoots[0], n => n.nodeName==='#text' && n.nodeValue.includes(text));
+      assert.ok(contains('At stop 64,'), 'Reader lost the last rendered paragraph');
+      assert.ok(!contains('This hidden paragraph'), 'Reader included hidden content');
+      // Measure the paragraph against its nearest painted background, even
+      // when the shadow content relies on the host or dialog for that color.
+      const line = find(host.shadowRoots[0], n => n.nodeName==='P');
+      const {object} = await driver.send('DOM.resolveNode',{nodeId:line.nodeId});
+      const {result} = await driver.send('Runtime.callFunctionOn', {
+        objectId:object.objectId, returnByValue:true,
+        functionDeclaration:`function() {
+          function luminance(css) {
+            const [r,g,b] = css.match(/[0-9.]+/g).slice(0,3).map(c => Number(c)/255)
+              .map(x => x<=0.04045 ? x/12.92 : ((x+0.055)/1.055)**2.4);
+            return r*0.2126+g*0.7152+b*0.0722;
+          }
+          const text = luminance(getComputedStyle(this).color);
+          for (let n=this; n; n=n.parentElement || n.getRootNode().host) {
+            const color = getComputedStyle(n).backgroundColor;
+            if (color==='rgba(0, 0, 0, 0)') continue;
+            const bg = luminance(color);
+            return (Math.max(text,bg)+0.05)/(Math.min(text,bg)+0.05);
+          }
+        }`
+      });
+      assert.ok(result.value>=4.5, 'Insufficient reader text contrast under publisher CSS');
+    } finally { await driver.detach(); }
+    assert.equal(await reader.evaluate(el => getComputedStyle(el).scrollBehavior),'auto');
+    const box = await reader.boundingBox();
+    await page.mouse.move(box.x+box.width/2, box.y+box.height/2);
+    await page.mouse.wheel(0,500);
+    await page.waitForFunction(() => document.querySelector('dialog[open][data-zap-reader]')?.scrollTop > 100,
+      null, {timeout:2500});
+    assert.ok(await page.evaluate(() => window.panelRestores <= 2), 'Reader repeatedly fought the subscription panel');
+    await page.keyboard.press('Escape');
+    await reader.waitFor({state:'hidden',timeout:2000});
+  }
+  page.off('request',track);
+  assert.deepEqual(requests,[origin+'/reader'],'Reader requested additional resources');
+  assert.equal(await original.count(), 10, 'Reader changed the publisher article');
+  assert.deepEqual(await page.evaluate(() => actions), [], 'Reader triggered a publisher control');
 }
 
 (async () => {
@@ -137,6 +297,12 @@ async function preserved(page, route) {
         '--disable-background-networking', '--disable-sync', '--host-resolver-rules=MAP * ~NOTFOUND']
     });
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker', {timeout:12000});
+    // A new service worker target can appear before its scripts finish
+    // importing. Start timing page filtering only after the cold start.
+    assert.ok(await worker.evaluate(async () => {
+      await indexRules();
+      return chrome.runtime.onMessage.hasListeners();
+    }), 'Zap did not register its message listener');
     const errors = [];
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
@@ -195,6 +361,9 @@ async function preserved(page, route) {
       catch (error) { unreadable.push(new Error(route + ' was not readable after filtering', {cause:error})); }
     }
     if (unreadable.length) throw new AggregateError(unreadable, 'Publisher layout failures');
+    await checkPlans(page);
+    await checkReader(page, 64);
+    await checkReader(page, 10);
     // Keep a second dialog's lock intact and relinquish the scroll override
     // when the original publisher prompt is removed.
     await page.goto(origin + '/wrapper');
@@ -209,6 +378,7 @@ async function preserved(page, route) {
     await page.locator('#prompt').evaluate(el=>el.remove());
     await page.waitForFunction(() => getComputedStyle(document.querySelector('main').parentElement).overflowY==='hidden');
     await worker.evaluate(() => chrome.storage.local.set({'articleOff:publisher.test':true}));
+    await checkReader(page, 64, true);
     await preserved(page, '/article');
     await page.goto(other + '/article');
     await readable(page);
@@ -221,7 +391,7 @@ async function preserved(page, route) {
     await page.reload();
     await readable(page);
     assert.deepEqual(errors, []);
-    console.log('PASS Chromium article prompts, gateways, frames, late rendering, native dialogs, nested scrolling, navigation, protected dialogs, per-site opt-out and pause');
+    console.log('PASS Chromium article prompts, temporary reader, plan disclosures, gateways, frames, late rendering, native dialogs, nested scrolling, navigation, protected dialogs, per-site opt-out and pause');
   } finally {
     if (context) await context.close();
     fs.rmSync(home, {recursive:true, force:true});

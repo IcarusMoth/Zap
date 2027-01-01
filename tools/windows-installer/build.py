@@ -17,7 +17,7 @@ from zipfile import ZipFile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 DIST = ROOT / 'dist'
-VERSION = '0.7.6'
+VERSION = '0.7.7'
 OUT = DIST / 'Installers' / f'Zap-{VERSION}-Windows-x64-Setup.exe'
 ARCHIVES = ['Zap-Windows-x64.zip', 'Zap-chromium.zip', 'Zap-Firefox.xpi']
 

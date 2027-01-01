@@ -15,7 +15,7 @@ mkdir -p dist/Installers
 source_dir="$PWD/.build/installer/mac/Applications"
 work=$(mktemp -d "$PWD/.build/installer/package.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-product=Zap-0.7.6-macOS-Universal.pkg
+product=Zap-0.7.7-macOS-Universal.pkg
 apps="$work/Applications"
 setup="$apps/Zap Setup"
 mkdir -p "$setup/Add-ons/Chromium"
@@ -50,7 +50,7 @@ path.write_bytes(plistlib.dumps(bundles))
 PY
 pkgbuild --root "$apps" --install-location /Applications --ownership recommended \
     --component-plist "$work/bundles.plist" --identifier personal.zap.suite \
-    --version 0.7.6 "$work/Zap.pkg"
+    --version 0.7.7 "$work/Zap.pkg"
 productbuild --distribution tools/installer/Distribution.xml --resources tools/installer/resources \
     --package-path "$work" "$work/$product"
 python3 -B tools/installer/verify-mac.py "$work/$product"

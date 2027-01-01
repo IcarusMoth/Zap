@@ -27,7 +27,7 @@ If only **Zap for Safari** appears after enabling unsigned extensions, reopen th
 
 In **Safari → Settings → Extensions → Zap for YouTube → Edit Websites…**, set article sites to **Allow**. Safari can also [grant website access](https://developer.apple.com/documentation/safariservices/managing-safari-web-extension-permissions) from the toolbar when a page is open. To cover new sites automatically, choose **Allow** for other websites if you want Zap to run on them. This grants the web extension access to page content. Reload existing tabs after changing permissions.
 
-Zap starts checking for subscription overlays at the beginning of each permitted top-level HTTP or HTTPS page. It works on article text already available in the page and restores scrolling when a matching popup locks the page. A publisher can withhold part or all of an article. Zap cannot supply missing text.
+Zap checks for subscription overlays on permitted pages and restores scrolling when a matching popup locks the page. If the page switches to a shorter preview, Zap can open previously rendered article text in a temporary reader. The text stays in memory for this page only. Press **Escape** or choose **Back to page** to return. Zap cannot supply text the browser never displayed.
 
 To display a subscription offer again, open **Zap for YouTube** in Safari’s toolbar, switch **Hide subscription popups** off and reload the tab. This saves an exception for the exact hostname in Safari’s extension storage. Turning it on again removes the exception. No article text or page address is sent to a server by the article filter.
 
@@ -43,7 +43,7 @@ If system filtering prevents playback, enable **Streaming compatibility** in Zap
 
 ## Coverage and verification
 
-[Safari’s declarative content blocker](https://developer.apple.com/documentation/safariservices/creating-a-content-blocker) is separate from Chrome and Firefox’s interactive picker. Version 0.7.6 contains 65,410 static rules.
+[Safari’s declarative content blocker](https://developer.apple.com/documentation/safariservices/creating-a-content-blocker) is separate from Chrome and Firefox’s interactive picker. Version 0.7.7 contains 65,410 static rules.
 
 * 13,332 exact ad hosts use the shared expanded pack.
 * 51,699 third-party domain filters cover listed hosts and their subdomains.

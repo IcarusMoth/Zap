@@ -37,7 +37,7 @@ def plist(bundle):
 binaries = {route:'routing', worker:'resolver'}
 for bundle, suffix in ((desktop,'desktop'), (safari,'safari'), (rules,'safari.rules'), (youtube,'safari.youtube')):
     info = plist(bundle)
-    assert info['CFBundleShortVersionString'] == '0.7.6'
+    assert info['CFBundleShortVersionString'] == '0.7.7'
     assert info['CFBundleIdentifier'] == 'personal.zap.' + suffix
     assert info['LSMinimumSystemVersion'] == '14.8.9'
     subprocess.run(['codesign', '--verify', '--all-architectures', '--deep', '--strict', bundle], check=True)

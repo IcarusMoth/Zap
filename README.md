@@ -1,8 +1,8 @@
-# Zap 0.7.6
+# Zap 0.7.7
 
 Zap blocks ad requests in desktop apps and browsers. It includes Live DNS, manual element selection, browser filtering and optional YouTube sponsorship skipping.
 
-[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.6/Zap-0.7.6-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.6/Zap-0.7.6-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
+[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.7/Zap-0.7.7-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.7/Zap-0.7.7-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
 
 Both installers include the desktop app and add-ons for Chrome, Edge and Firefox Developer Edition. The Mac package also includes Zap for Safari. Neither installer has a commercial platform signature. The Mac desktop app uses a dedicated self-signed Zap certificate. It has no Apple notarization. Enable protection and grant browser permissions after installation.
 
@@ -31,7 +31,9 @@ See [update verification and release instructions](tools/updates/README.md).
 
 ## Article popups
 
-Zap hides recognized subscription popups over articles already loaded in Chrome, Edge, Firefox Developer Edition and Safari. It restores scrolling when a prompt locks the page. Content withheld by the publisher stays unavailable. To turn this feature off on a site, open Zap in the browser toolbar, turn off **Hide subscription popups** and reload. In Safari, use [Zap for YouTube](safari/README.md#article-popups) and grant website access on article sites.
+Zap hides recognized subscription popups and restores scrolling in Chrome, Edge, Firefox Developer Edition and Safari. If a prompt replaces an article with a shorter preview, Zap can open the previously rendered text in a temporary reader. Choose **Back to page** or press **Escape** to return. The reader keeps text in memory for that page only. It cannot recover text the browser never displayed.
+
+To turn off popup filtering and the reader on a site, open Zap in the browser toolbar, turn off **Hide subscription popups** and reload. In Safari, use [Zap for YouTube](safari/README.md#article-popups) and grant website access on article sites.
 
 ## Streaming compatibility
 

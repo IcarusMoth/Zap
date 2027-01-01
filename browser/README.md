@@ -29,11 +29,13 @@ Use the desktop **Exceptions** control for a single network hostname. The toolba
 
 **Hide subscription popups** is on by default. Zap looks for subscription offers over readable articles across publishers. It recognizes dialogs, sliding panels, labeled frames and standalone plan choices. It rechecks when the article loads after the prompt and restores scrolling on the page or the container around the article. Some prompts may flash briefly or go unrecognized.
 
-Zap leaves inline offers, checkout forms, sign-in screens and consent dialogs alone. It does not select a plan. If a publisher sends only an excerpt, Zap cannot supply missing text or change account access.
+If a subscription prompt replaces an article with a substantially shorter preview, Zap can open a text reader in the same tab. The reader uses the longest version it saw rendered on that page. Choose **Back to page** or press **Escape** to close it. It omits images and interactive elements. If the browser only displayed an excerpt, Zap cannot supply missing text or change account access.
+
+Zap leaves inline offers, checkout forms, sign-in screens and consent dialogs alone. It does not select a plan.
 
 To allow a site's prompts, open the Zap toolbar popup, turn off **Hide subscription popups** and reload the page. The setting is local to that hostname and browser profile. **Pause on this site** also pauses article filtering. [Safari](../safari/README.md#article-popups) uses the same filter in **Zap for YouTube** on sites where it has website access.
 
-The filter checks paragraph lengths and reads popup labels and text locally. It never stores or sends the article or dialog text. It does not clear cookies, follow subscription links or submit forms. Popup detection creates no DNS or learned ad rules.
+While this feature is on, the filter checks popup labels locally and keeps a temporary plain-text copy of eligible rendered articles in the tab. Zap discards the copy when you close the reader or leave the page. It does not save a reading history, write article text to disk, transmit it, clear cookies, follow subscription links or submit forms. Popup detection creates no DNS or learned ad rules.
 
 ## Streaming compatibility
 

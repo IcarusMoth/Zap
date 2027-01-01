@@ -117,6 +117,39 @@ window.addEventListener('load', () => setTimeout(() => {
 }, 300));
 </script>"""
             mime = "text/html"
+        elif self.path == "/article-reader":
+            paragraphs = "".join(
+                f"<p>At stop {index}, the committee reviewed plans for a wider platform and a new ramp. "
+                "The proposal would connect the local bus route to the train station without moving "
+                "the nearby cycle lane. Riders asked the transit agency to post a timetable at both "
+                "entrances before the next meeting.</p>" for index in range(1, 84)
+            ).encode()
+            payload = b"""<!doctype html><title>Local route review</title>
+<style>
+body{margin:0} article{max-width:580px;margin:auto;font:18px/1.6 sans-serif}
+.locked{position:fixed;inset:0;overflow:hidden}
+#gateway-content{position:relative;top:50vh;height:50vh;background:white}
+dialog,dialog>div{color:white!important;background:white!important;-webkit-text-fill-color:white!important;scroll-behavior:smooth!important}
+</style>
+<div id="shell"><main><article><h1>Route review</h1>
+<div itemprop="articleBody">""" + paragraphs + b"""</div></article></main></div>
+<script>
+window.addEventListener('load', () => setTimeout(() => {
+  const body = document.querySelector('[itemprop=articleBody]');
+  body.replaceChildren(...Array.from(body.children).slice(0,10).map(p => p.cloneNode(true)));
+  document.querySelector('main').inert = true;
+  document.getElementById('shell').className = 'locked';
+  document.body.insertAdjacentHTML('beforeend', `
+    <section role="dialog" id="gateway-content">
+    <h2>Choose a plan</h2><p>A subscription lets you continue reading this article.</p>
+    <label><input type="radio" name="plan" checked>Monthly, $4 per month</label>
+    <label><input type="radio" name="plan">Annual, $40 per year</label>
+    <button>Choose plan</button>
+    <p>See <a href="/terms">billing terms</a> and <a href="/settings">preferences</a>.</p>
+    </section>`);
+}, 800));
+</script>"""
+            mime = "text/html"
         elif self.path.split("?")[0] == "/watch":
             payload, mime = PLAYER, "text/html"
         elif self.path == "/stream":
@@ -213,6 +246,14 @@ def check_article(command, url, installed):
     raise AssertionError((url, state, expected))
 
 
+def wheel(command):
+    x, y = command("WebDriver:ExecuteScript", args=[], newSandbox=True,
+                   script="return [Math.floor(innerWidth/2),Math.floor(innerHeight/2)];")["value"]
+    command("WebDriver:PerformActions", actions=[{"type":"wheel", "id":"reader", "actions":[
+        {"type":"scroll", "x":x, "y":y, "deltaX":0, "deltaY":500, "duration":100, "origin":"viewport"}
+    ]}])
+
+
 def check_late_article(command, url, installed):
     def run(script):
         return command("WebDriver:ExecuteScript", script=script, args=[], newSandbox=True)["value"]
@@ -239,16 +280,92 @@ def check_late_article(command, url, installed):
     # the browser's actual wheel handling and measure movement of the article.
     top = "return document.querySelector('article').getBoundingClientRect().top;"
     before = run(top)
-    x, y = run("return [Math.floor(innerWidth/2),Math.floor(innerHeight/2)];")
-    command("WebDriver:PerformActions", actions=[{"type":"wheel", "id":"reader", "actions":[
-        {"type":"scroll", "x":x, "y":y, "deltaX":0, "deltaY":500, "duration":100, "origin":"viewport"}
-    ]}])
+    wheel(command)
     for _ in range(40 if installed else 6):
         time.sleep(0.05)
         moved = before - run(top)
         if moved > 100:
             break
     assert moved > 100 if installed else moved == 0, (url, installed, moved)
+
+
+def check_reader(command, url, installed):
+    def run(script):
+        return command("WebDriver:ExecuteScript", script=script, args=[], newSandbox=True)["value"]
+
+    def wait_for(script, expected=True):
+        for _ in range(80):
+            state = run(script)
+            if state == expected:
+                return
+            time.sleep(0.05)
+        raise AssertionError((url, script, state, expected))
+
+    command("WebDriver:Navigate", url=url)
+    reader = "dialog[open][data-zap-reader]"
+    state = f"""
+        return [document.querySelectorAll('article p').length,
+                !!document.querySelector('#gateway-content')?.getClientRects().length,
+                !!document.querySelector('{reader}')];
+    """
+    wait_for(state, [83, False, False])
+    if not installed:
+        wait_for(state, [10, True, False])
+        assert run("return document.querySelector('main').inert;")
+        return
+
+    # While reading, leave the original dialog and its layout completely
+    # untouched underneath the isolated top layer.
+    wait_for(state, [10, True, True])
+    assert run(f"""const d=document.querySelector('{reader}');
+        return document.querySelector('main').inert && d.matches(':modal') &&
+          getComputedStyle(d).backgroundColor==='rgb(11, 11, 12)' &&
+          getComputedStyle(d.firstElementChild).backgroundColor==='rgb(11, 11, 12)' &&
+          getComputedStyle(d).scrollBehavior==='auto';""")
+    # The driver can inspect the isolated reader on this synthetic fixture.
+    host = command("WebDriver:FindElement", using="css selector", value=reader+" > div")["value"]
+    shadow = command("WebDriver:GetShadowRoot", id=next(iter(host.values())))["value"]
+    line = command("WebDriver:FindElementFromShadowRoot", shadowRoot=next(iter(shadow.values())),
+                   using="css selector", value="article p:last-child")["value"]
+    assert command("WebDriver:ExecuteScript", args=[line], newSandbox=True, script="""
+        const p=arguments[0], css=getComputedStyle(p);
+        return p.textContent.startsWith('At stop 83,') && css.color==='rgb(230, 230, 231)' &&
+          css.webkitTextFillColor===css.color && getComputedStyle(p.parentElement).backgroundColor==='rgb(11, 11, 12)';
+    """)["value"]
+    # A script on the underlying page must not consume reader wheel events.
+    run("""document.addEventListener('wheel', e=>{
+        if(document.querySelector('dialog:modal')) e.preventDefault();
+    }, {passive:false});""")
+    wheel(command)
+    wait_for(f"return document.querySelector('{reader}')?.scrollTop > 100;")
+    time.sleep(0.3)
+    run(f"""window.originalReader=document.querySelector('{reader}');
+        window.initialScroll=window.originalReader.scrollTop;
+        window.refreshes=0;
+        requestAnimationFrame(function refresh() {{
+          const p=document.querySelector('#gateway-content');
+          p.replaceWith(p.cloneNode(true));
+          if (++window.refreshes<15) requestAnimationFrame(refresh);
+        }});
+        return true;""")
+    wait_for("return window.refreshes===15;")
+    assert run(f"""return window.originalReader===document.querySelector('{reader}') &&
+        Math.abs(window.originalReader.scrollTop-window.initialScroll)<=2;""")
+    command("WebDriver:PerformActions", actions=[{"type":"key", "id":"keyboard", "actions":[
+        {"type":"keyDown", "value":" "}, {"type":"keyUp", "value":" "}
+    ]}])
+    wait_for(f"return document.querySelector('{reader}')?.scrollTop>window.initialScroll+100;")
+    command("WebDriver:PerformActions", actions=[{"type":"key", "id":"keyboard", "actions":[
+        {"type":"keyDown", "value":"\ue00c"}, {"type":"keyUp", "value":"\ue00c"}
+    ]}])
+    wait_for(state, [10, False, False])
+    wait_for("return !document.querySelector('main').inert;")
+    wait_for("return !!document.elementFromPoint(innerWidth/2,innerHeight/2)?.closest('article');")
+    top = "document.querySelector('article').getBoundingClientRect().top"
+    before = run(f"return {top};")
+    wheel(command)
+    wait_for(f"return {before} - {top} > 100;")
+    assert run(state) == [10, False, False]
 
 
 def check_stream(command, url, installed, supported=True):
@@ -404,6 +521,7 @@ def test(work, server, cleanup):
             check_stream(command, playback, False)
             check_article(command, article, False)
             check_late_article(command, article + "-late", False)
+            check_reader(command, article + "-reader", False)
             answer = command("Addon:Install",path=str(addon),temporary=True)
             time.sleep(2)
             check_player(command, watch, True)
@@ -416,6 +534,8 @@ def test(work, server, cleanup):
             check_late_article(command, article + "-late", True)
             print("PASS Firefox late article hydration, gateway backdrop and wheel scrolling", flush=True)
             print("PASS Firefox article dialog removal, scrolling and inline subscription preservation", flush=True)
+            check_reader(command, article + "-reader", True)
+            print("PASS Firefox rendered article reader, wheel scrolling, Escape and original page scrolling", flush=True)
             after = check()
             print("Firefox fixture:",after,hits,flush=True)
             assert after == ["none","block"] and hits == ["/normal.js"]

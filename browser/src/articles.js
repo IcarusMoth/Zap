@@ -74,13 +74,43 @@
     return (text+' '+(frame?.title || '').slice(0,200)).replace(/\s+/g,' ').trim();
   }
 
-  function protectedPanel(panel, text) {
+  // A single group of priced subscription periods is different from a
+  // payment picker, a preference form or a survey. Disclosures often mention
+  // billing, cancellation and newsletter benefits below the actual controls.
+  function planOffer(panel, text) {
+    if (!panel.matches(dialogs) || !strong.test(label(panel)) ||
+        !offer.test(text) || !reading.test(text) ||
+        !/[$£€¥₹]\s*\d|\d\s*[$£€¥₹]|\b(?:USD|EUR|GBP)\b/i.test(text) ||
+        !/\b(?:weeks?|weekly|months?|monthly|years?|yearly|annual(?:ly)?)\b/i.test(text)) return false;
+    const picks=panel.querySelectorAll('input[type=radio]');
+    return picks.length>=2 && picks.length<=6 &&
+      [...picks].every(p=>p.name===picks[0].name && !p.form && !p.hasAttribute('form'));
+  }
+
+  function protectedPanel(panel, text=copy(panel), plans=planOffer(panel,text)) {
     if (panel.matches(guard) || panel.querySelector(guard) || protectedName.test(label(panel))) return true;
     const frame = panel.matches('iframe') ? panel : panel.querySelector('iframe');
     if (frame && (protectedName.test(label(frame)) || /sign[ -]?in|log[ -]?in|register|manage\b/i.test(frame.title))) return true;
     const title = panel.querySelector('h1,h2,h3,[role=heading]')?.textContent.trim() || '';
-    return /^(sign in|log in|register|create (?:an? |your )?account|manage |my subscription|payment|join our newsletter)/i.test(title) ||
-      protectedText.test(text ?? copy(panel));
+    if (/^(sign in|log in|register|create (?:an? |your )?account|manage |my subscription|payment|join our newsletter)/i.test(title)) return true;
+    if (!plans) return protectedText.test(text);
+    if (/\b(?:accept all|reject all|privacy choices|payment method|enter your (?:email|password)|complete (?:your )?(?:purchase|order|subscription))\b/i.test(text)) return true;
+    for (const el of panel.querySelectorAll('h1,h2,h3,h4,legend,[role=heading],button,[role=button],label,[role=radio]')) {
+      const step=(el.getAttribute('aria-label') || el.textContent).trim().replace(/\s+/g,' ');
+      if (/\b(?:survey|poll|vote|quiz|billing address|card number|credit card|bank account|checkout|pay now|place order|submit payment|cancel (?:your )?subscription|manage (?:my |your )?subscription|cookie (?:settings|preferences))\b/i.test(step))
+        return true;
+    }
+    return false;
+  }
+
+  function articleLocked(root) {
+    for (let el=root; el && el!==document.body; el=el.parentElement) {
+      if (el.inert) return true;
+      if (el.clientHeight<innerHeight*.7 || el.scrollHeight<=el.clientHeight+8) continue;
+      const s=getComputedStyle(el);
+      if (s.position==='fixed' && lock.test(s.overflowY)) return true;
+    }
+    return false;
   }
 
   function overlay(el, root) {
@@ -90,6 +120,12 @@
     for (let n=el, depth=0; n && n!==document.body && depth<5; n=n.parentElement, depth++) {
       if (n.contains(root) || n.matches('main,article,[role=main],nav,header,footer')) break;
       const p = getComputedStyle(n).position;
+      // A page can freeze the article and put the subscription dialog in
+      // ordinary document flow. Position alone does not identify the dialog.
+      if (n.matches(dialogs) && strong.test(label(n)) && visible(n) && articleLocked(root)) {
+        panel=n;
+        break;
+      }
       if (p === 'fixed' || n.matches('dialog[open],:popover-open') ||
           (p === 'absolute' && n.matches(candidates) && (n.matches(dialogs) || strong.test(label(n))))) {
         if (!visible(n)) {
@@ -107,11 +143,12 @@
     const name = label(panel) + ' ' + label(el);
     if (protectedName.test(name)) return;
     const text = copy(panel);
-    if (protectedPanel(panel,text)) return;
+    const plans=planOffer(panel,text);
+    if (protectedPanel(panel,text,plans)) return;
     const marked = strong.test(name) || panel.hasAttribute('data-paywall') || panel.hasAttribute('data-subscription-wall');
     // Some publishers present plan choices as standalone radios. Never
     // select a plan, dismiss a form or treat an unrelated survey as an offer.
-    if (panel.querySelector('input[type=radio]') &&
+    if (!plans && panel.querySelector('input[type=radio]') &&
         (!marked || !offer.test(text) || !reading.test(text) || panel.querySelector('input[form]') ||
          /\b(?:survey|poll|vote|quiz|feedback|preferences|payment|billing)\b/i.test(text))) return;
     if (!(marked && (offer.test(text) || reading.test(text) || /pay[-_ ]?wall/i.test(text)) ||
@@ -119,11 +156,155 @@
     return panel;
   }
 
+  // One text-only copy for this document. Never parse scripts, structured
+  // metadata or hidden markup, and never put page content in extension storage.
+  function articleReader(onReturn) {
+    const skip = 'aside,nav,footer,form,dialog,template,[role=dialog],[role=feed],[aria-modal=true],' +
+      '[contenteditable]:not([contenteditable=false]),[hidden],[inert],[aria-hidden=true],' +
+      '[data-ad-slot],[data-ad-unit],[data-paywall],[data-subscription-wall],.comments,[role=comment]';
+    let saved, reader, frame, dismissed=false;
+    // Isolate the reader from article-wide scroll locks. The browser still
+    // performs its own scrolling, selection and keyboard default actions.
+    const scrolling=['wheel','touchmove','keydown'];
+    function isolate(event) {
+      if (!reader?.open || !event.target?.nodeType || !reader.contains(event.target)) return;
+      if (event.type==='keydown' && (event.metaKey || event.ctrlKey || event.altKey ||
+          !['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' ','Escape'].includes(event.key))) return;
+      event.stopPropagation();
+    }
+    function close() {
+      const current=reader;
+      reader=null;
+      for (const type of scrolling) window.removeEventListener(type,isolate,true);
+      if (current?.open) current.close();
+      current?.remove();
+    }
+    function discard() {
+      if (frame) cancelAnimationFrame(frame);
+      frame=0;
+      saved=null;
+      dismissed=false;
+      close();
+    }
+    function rendered(el) {
+      if (el.closest(skip) || !el.getClientRects().length) return false;
+      if (el.checkVisibility && !el.checkVisibility({opacityProperty:true,visibilityProperty:true})) return false;
+      const style=getComputedStyle(el);
+      return style.visibility==='visible' && style.opacity!=='0' && !style.filter.includes('blur(');
+    }
+    function collect(root) {
+      if (!root || !rendered(root) || articleLocked(root) || root.querySelector('textarea:focus,[contenteditable=true]:focus')) return;
+      if (root.matches('main,[role=main]') && root.querySelectorAll('article').length>1) return;
+      // Keep only rendered reading blocks, never a detached publisher subtree.
+      // Prefer the longer version across progressive rendering of the same story.
+      const paragraphs=root.getElementsByTagName('p');
+      if (paragraphs.length<4 || paragraphs.length>3000 || saved && paragraphs.length<=saved.total) return;
+      const blocks=[], sample=[];
+      let heading;
+      let count=0, size=0;
+      for (const el of root.querySelectorAll('h1,h2,h3,h4,p,li,blockquote')) {
+        if (el.matches('li,blockquote') && el.querySelector('p,li,blockquote') ||
+            el.closest('header') && el.localName!=='h1' ||
+            root.matches('article') && el.closest('article')!==root ||
+            el.querySelector('input,textarea,select,button,[contenteditable=true]') ||
+            !rendered(el)) continue;
+        const text=el.innerText?.trim();
+        if (!text) continue;
+        size+=text.length;
+        if (size>512000 || blocks.length>=3000) return;
+        blocks.push([el.localName,text]);
+        if (!heading && el.localName==='h1') heading=text;
+        if (el.localName==='p' && text.length>=35) {
+          count++;
+          if (sample.length<5) sample.push(text.slice(0,100));
+        }
+      }
+      if (count<4 || size<500 || saved && count<=saved.count) return;
+      saved={blocks,count,sample,total:paragraphs.length,heading};
+    }
+    function schedule() {
+      if (dismissed || reader || frame || document.hidden) return;
+      frame=requestAnimationFrame(()=>{
+        frame=0;
+        if (!document.hidden && !reader && !dismissed) collect(story());
+      });
+    }
+    function showIfShortened(root) {
+      if (!saved || reader || dismissed || !root?.isConnected) return;
+      const remaining=root.getElementsByTagName('p');
+      if (remaining.length>=saved.total) return;
+      // A related article, feed card or a new route must never inherit the copy.
+      const heading=root.querySelector('h1')?.innerText?.trim();
+      if (!(heading && heading===saved.heading) && !Array.from(remaining).slice(0,24).some(
+          el=>saved.sample.includes(el.innerText?.trim().slice(0,100)))) return;
+      let count=0;
+      for (const el of remaining) if (!el.closest('aside,header,nav,footer,form,dialog,[hidden]') &&
+          el.getClientRects().length && el.innerText?.trim().length>=35) count++;
+      if (count>saved.count*.8 || saved.count-count<2) return;
+
+      const dialog=document.createElement('dialog');
+      dialog.setAttribute('data-zap-reader','');
+      dialog.setAttribute('aria-label','Article reader');
+      // Let Space scroll the story rather than activate the return button.
+      dialog.autofocus=true;
+      const host=document.createElement('div');
+      // Only these two nodes are exposed to site styles. Protect both, and
+      // paint an opaque canvas inside the shadow tree as well.
+      function surface(el,extra) {
+        for (const [key,value] of Object.entries({all:'initial',display:'block',background:'#0b0b0c',
+            color:'#e6e6e7','-webkit-text-fill-color':'currentColor','color-scheme':'dark','box-sizing':'border-box','pointer-events':'auto',
+            visibility:'visible',opacity:'1',transition:'none',animation:'none',...extra}))
+          el.style.setProperty(key,value,'important');
+      }
+      surface(dialog,{position:'fixed',inset:'0',width:'100%',height:'100%','max-width':'none',
+        'max-height':'none',margin:'0',padding:'0',overflow:'auto','overscroll-behavior':'contain',
+        'scroll-behavior':'auto','scroll-snap-type':'none','overflow-anchor':'none'});
+      surface(host,{'min-height':'100%'});
+      const shadow=host.attachShadow({mode:'closed'});
+      const canvas=document.createElement('div');
+      canvas.style.cssText='display:block;min-height:100vh;background:#0b0b0c;color:#e6e6e7;-webkit-text-fill-color:currentColor;color-scheme:dark;isolation:isolate';
+      const bar=document.createElement('div'), back=document.createElement('button');
+      bar.style.cssText='position:sticky;top:0;text-align:right;padding:12px 20px;background:#0b0b0c';
+      back.type='button';
+      back.textContent='Back to page';
+      back.style.cssText='font:500 14px system-ui;color:#fff;background:#222;border:1px solid #444;border-radius:18px;padding:7px 15px;cursor:pointer';
+      back.addEventListener('click',()=>dialog.close());
+      bar.append(back);
+      const body=document.createElement('article');
+      body.dir='auto';
+      body.style.cssText='background:#0b0b0c;color:#e6e6e7;max-width:65ch;margin:0 auto;padding:12px clamp(18px,5vw,60px) 15vh;' +
+        'font:clamp(18px,1.4vw,22px)/1.72 Georgia,serif;overflow-wrap:anywhere;user-select:text';
+      for (const [tag,text] of saved.blocks) {
+        const line=document.createElement(tag==='li'?'p':tag);
+        line.textContent=tag==='li'?'• '+text:text;
+        line.style.cssText=tag[0]==='h'?'font:600 '+(tag==='h1'?'1.8':'1.24')+'em/1.25 system-ui;letter-spacing:-.025em;margin:1em 0':'margin:0 0 1.15em';
+        body.append(line);
+      }
+      canvas.append(bar,body);
+      shadow.append(canvas);
+      dialog.append(host);
+      dialog.addEventListener('close',()=>{
+        if (reader===dialog) { dismissed=true; saved=null; close(); onReturn(); }
+      },{once:true});
+      reader=dialog;
+      document.documentElement.append(dialog);
+      try {
+        dialog.showModal();
+        for (const type of scrolling) window.addEventListener(type,isolate,{capture:true,passive:true});
+        return true;
+      }
+      catch { close(); }
+    }
+    return {schedule,showIfShortened,discard,close,owns:el=>el===reader,open:()=>reader?.open && reader.isConnected};
+  }
+
   function start() {
     if (started || window !== window.top || !/^https?:$/.test(location.protocol)) return;
     started = true;
     const hidden = new Map(), fixed = new Map(), pending = new Set();
-    let root, page = location.pathname, intentional = 0;
+    const reader=articleReader(()=>scan([document])), inert=new Set();
+    const route = () => location.pathname+location.search;
+    let root, page = route(), intentional = 0;
     const active = () => [...hidden.keys()].some(el => el.isConnected && hidden.get(el).panel);
 
     function replace(node, property, value, changes) {
@@ -138,16 +319,20 @@
       }
     }
     function relock() {
+      for (const el of inert) if (!el.inert) el.inert=true;
+      inert.clear();
       for (const [el,styles] of fixed) restore(el,styles);
       fixed.clear();
     }
     function reset() {
+      if (page!==route()) reader.discard();
+      else reader.close();
       for (const [el, record] of hidden) restore(el,record.styles);
       hidden.clear();
       pending.clear();
       relock();
       root = null;
-      page = location.pathname;
+      page = route();
     }
     function hide(node, panel) {
       if (!hidden.has(node)) {
@@ -162,11 +347,15 @@
     function unlock(checkedDialogs=false) {
       if (!active() || !root?.isConnected || !document.body) return;
       if (!checkedDialogs) for (const el of document.querySelectorAll(dialogs+',[role=alertdialog]'))
-        if (!hidden.has(el) && visible(el)) return relock();
+        if (!reader.owns(el) && !hidden.has(el) && visible(el)) return relock();
       // Preserve the publisher's layout. A fixed app shell can be the
       // scrollport even when html and body have no overflow restrictions.
       const targets = [document.documentElement,document.body];
       for (let n=root; n && n!==document.body; n=n.parentElement) {
+        if (n.inert && (n===root || n.matches('main,[role=main]'))) {
+          inert.add(n);
+          n.inert=false;
+        }
         if (fixed.has(n)) { targets.push(n); continue; }
         if (n.clientHeight < innerHeight*.7 || n.clientHeight > innerHeight*1.15 ||
             n.clientWidth < innerWidth*.5 || n.scrollHeight <= n.clientHeight+8) continue;
@@ -188,7 +377,11 @@
       }
     }
     function scan(nodes) {
-      if (page !== location.pathname || root && !root.isConnected) reset();
+      if (reader.open() && page===route()) return;
+      if (page !== route() || root && !root.isConnected) {
+        reset();
+        nodes=[document];
+      }
       if (hidden.size && !active()) reset();
       if (!document.body || performance.now() < intentional) return;
       for (const [el,record] of hidden) if (!el.isConnected) {
@@ -197,6 +390,7 @@
       }
       const found = new Set(), backdrops = new Set();
       function consider(el) {
+        if (reader.owns(el)) return;
         if (el.matches(shade)) backdrops.add(el);
         if (el.matches(candidates) && !el.closest('nav,header,footer')) found.add(el);
       }
@@ -229,6 +423,12 @@
         if (hidden.has(el) && !el.getClientRects().length) continue;
         const panel = overlay(el,root);
         if (!panel) continue;
+        // When a preview has replaced the article, leave the publisher's
+        // layout alone while reading. Changing both UIs can repeatedly
+        // remount the offer and reset the reader's scroll position.
+        if (![...document.querySelectorAll(dialogs+',[role=alertdialog]')].some(other=>
+            other!==panel && !panel.contains(other) && !hidden.has(other) && visible(other)) &&
+            reader.showIfShortened(root)) return;
         hide(panel,true);
         // Only consider a sibling backdrop associated with this popup.
         if (panel.parentElement) for (const e of panel.parentElement.children) {
@@ -237,13 +437,17 @@
       }
       if (!active()) return;
       for (const other of document.querySelectorAll(dialogs+',[role=alertdialog]'))
-        if (!hidden.has(other) && visible(other)) return relock();
+        if (!reader.owns(other) && !hidden.has(other) && visible(other)) {
+          reader.close();
+          return relock();
+        }
       for (const el of backdrops) {
         if (el.contains(root) || !visible(el) || el.textContent.trim() || el.querySelector('button,a,form,iframe,dialog') ||
             !['fixed','absolute'].includes(getComputedStyle(el).position)) continue;
         if ([...hidden].some(([n,r]) => r.panel && n.parentElement === el.parentElement)) hide(el,false);
       }
       unlock(true);
+      reader.showIfShortened(root);
     }
 
     // A user following a subscription or account control should still get the site's own UI.
@@ -264,10 +468,12 @@
       if (watching) return;
       watching = true;
       observer.observe(document,{subtree:true,childList:true,attributes:true,
-        attributeFilter:['aria-modal','aria-hidden','role','open','hidden','class','id','style','title','data-testid','data-component','data-paywall','data-subscription-wall']});
+        attributeFilter:['aria-modal','aria-hidden','inert','role','open','hidden','class','id','style','title','data-testid','data-component','data-paywall','data-subscription-wall']});
       scan([document]);
+      reader.schedule();
     }
     const observer = new MutationObserver(records => {
+      if (reader.open() && page===route()) return;
       if (!watching) {
         for (const rec of records) for (const node of rec.addedNodes) {
           if (node.nodeType === 1 && (node.matches(articleHint) || node.firstElementChild && node.querySelector(articleHint))) {
@@ -278,12 +484,13 @@
         return;
       }
       const nodes = new Set();
-      let locks = false, retry = false;
+      let locks = false, retry = false, growing = false, frozen = false;
       for (const rec of records) {
         const el = rec.target;
         if (rec.type === 'attributes') {
           if (el === document.body || el === document.documentElement || root && el.contains(root)) {
             locks = true;
+            if (rec.attributeName==='inert' && el.inert && !hidden.size) frozen=true;
             continue;
           }
           if (pending.size && el.matches(articles)) retry = true;
@@ -291,10 +498,13 @@
               el.getAttribute('role') === 'alertdialog' || hint.test(label(el)) ||
               el.hasAttribute('data-paywall') || el.hasAttribute('data-subscription-wall')) nodes.add(el);
         } else {
+          if (rec.removedNodes.length && hidden.size && root?.contains(el)) retry=true;
           if (hidden.size && rec.removedNodes.length && (!active() || !root?.isConnected ||
               [...rec.removedNodes].some(n=>n.nodeType===1 && n.matches(dialogs+',[role=alertdialog]')))) retry=true;
           if (pending.size && el.localName==='p') retry=true;
           for (const node of rec.addedNodes) {
+            if (!hidden.size && !growing && node.nodeType===1 &&
+                (node.localName==='p' || node.firstElementChild && node.querySelector('p'))) growing=true;
             if (pending.size && node.localName==='p') retry=true;
             if (node.nodeType === 1 && (node.firstElementChild || node.localName === 'iframe' ||
                 node.localName === 'dialog' || node.localName==='a' && node.matches(subscribeLink) ||
@@ -311,12 +521,14 @@
         }
         if (nodes.size>64) { nodes.clear(); nodes.add(document); break; }
       }
-      if (nodes.size || retry) scan(nodes);
+      if (frozen) for (const el of document.querySelectorAll(dialogs)) nodes.add(el);
+      if (nodes.size || retry || page!==route()) scan(nodes);
       else if (locks) unlock();
+      if (growing && !hidden.size) reader.schedule();
     });
     observer.observe(document,{subtree:true,childList:true});
     const initial = () => {
-      if (watching) scan([document]);
+      if (watching) { scan([document]); reader.schedule(); }
       else if (document.querySelector(articleHint)) watchArticle();
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',initial,{once:true});
@@ -330,6 +542,8 @@
     document.addEventListener('transitionend',onReveal,true);
     document.addEventListener('animationend',onReveal,true);
     window.addEventListener('pageshow',e => { if (e.persisted) initial(); });
+    window.addEventListener('pagehide',reader.discard);
+    document.addEventListener('visibilitychange',()=>{ if (watching && !document.hidden) reader.schedule(); });
     window.addEventListener('popstate',initial);
     initial();
   }
