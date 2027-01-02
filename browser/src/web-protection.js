@@ -327,6 +327,7 @@
     function restore(el) {
       const entry=hidden.get(el);
       if (!entry) return;
+      entry.stopScroll?.();
       entry.watch?.disconnect();
       hidden.delete(el);
       if (el.style.display==='none' && el.style.getPropertyPriority('display')==='important') {
@@ -351,7 +352,127 @@
       if (!fields.has(key)) fields.set(key,[el.style.getPropertyValue(key),el.style.getPropertyPriority(key),value]);
       el.style.setProperty(key,value,'important');
     }
-    let lockWatch;
+    let lockWatch, resetWatch;
+    function watchReset(el) {
+      resetWatch?.stop();
+      const root=document.documentElement, body=document.body, origin=location.href;
+      if (!body || document.scrollingElement!==root) return;
+      // Some notices leave a window scroll handler that moves every scroll
+      // straight back to the offset where the notice appeared. Observe the
+      // browser's intended position before it bubbles to the page handler.
+      const anchor=window.scrollY;
+      let frame=0, delayed=0, replay, saved, modalWatch, resumeTimer;
+      let destination=anchor, successes=0, homeUntil=0;
+      function cancelTrial() {
+        if (frame) cancelAnimationFrame(frame);
+        clearTimeout(delayed);
+        frame=delayed=0;
+      }
+      function stop() {
+        document.removeEventListener('scroll',moved,true);
+        for (const type of input) window.removeEventListener(type,interrupt,true);
+        window.removeEventListener('pagehide',stop);
+        cancelTrial();
+        clearTimeout(resumeTimer);
+        modalWatch?.disconnect();
+        if (resetWatch?.stop===stop) resetWatch=null;
+      }
+      function active() {
+        return el.isConnected && hidden.get(el)?.kind==='compatibility' && body===document.body &&
+          origin===location.href && !protectedPage();
+      }
+      function correct(y) {
+        window.scrollTo({top:y,behavior:'instant'});
+        saved=replay=window.scrollY;
+        successes=0;
+      }
+      // A separate modal owns scrolling until it closes. Watch just its
+      // ancestor chain, then undo the old ad lock if it was left behind.
+      function pause(panel) {
+        if (modalWatch || !active() || (saved===undefined && !flow.size)) return;
+        cancelTrial();
+        lockWatch?.();
+        if (saved===undefined || window.scrollY!==anchor) saved=window.scrollY;
+        const follow=dialog=>{
+          modalWatch.disconnect();
+          for (let p=dialog;p;p=p.parentElement) {
+            modalWatch.observe(p,{childList:true,attributes:true,
+              attributeFilter:['class','style','open','hidden','aria-hidden']});
+          }
+        };
+        const resume=()=>{
+          resumeTimer=0;
+          if (!active()) return stop();
+          // A placeholder can be replaced by a different dialog. Its
+          // removal alone does not mean the page is ready for scrolling.
+          const next=blockingPanel(true);
+          if (next) {
+            if (next!==panel) {
+              panel=next;
+              follow(panel);
+            }
+            return;
+          }
+          modalWatch.disconnect();
+          modalWatch=null;
+          if (document.fullscreenElement) return;
+          if (!unblock(el,true)) return;
+          if (window.scrollY===anchor && saved!==anchor) correct(saved);
+        };
+        modalWatch=new MutationObserver(()=>{
+          if (!resumeTimer) resumeTimer=setTimeout(resume,400);
+        });
+        follow(panel);
+      }
+      function check(final) {
+        frame=delayed=0;
+        if (!active()) return stop();
+        if (window.scrollY!==anchor) {
+          if (!final) delayed=setTimeout(()=>check(true),85);
+          else if (++successes>=4) stop();
+          return;
+        }
+        const style=getComputedStyle(root), page=getComputedStyle(body);
+        if (document.hidden || document.fullscreenElement || style.scrollSnapType!=='none' ||
+            lock.test(style.overflowY) || lock.test(page.overflowY) || page.position==='fixed' ||
+            destination>root.scrollHeight-root.clientHeight+1 || blockingPanel(true)) return;
+        correct(destination);
+      }
+      // A deliberate reversal during the delayed check takes priority.
+      const input=['wheel','pointerdown','touchstart','keydown'];
+      function interrupt(event) {
+        if (!event.isTrusted || modalWatch) return;
+        if (event.type==='keydown' && event.key==='Home' && anchor===0) {
+          homeUntil=performance.now()+600;
+          if (saved!==undefined) saved=0;
+        } else homeUntil=0;
+        if (event.type==='wheel' && event.deltaY*(destination-anchor)>0) return;
+        if (frame || delayed) cancelTrial();
+      }
+      function moved(event) {
+        if (!event.isTrusted || event.target!==document || modalWatch) return;
+        if (!active()) return stop();
+        const y=window.scrollY;
+        const duplicate=y===replay;
+        replay=undefined;
+        if (document.hidden || document.fullscreenElement) return;
+        if (duplicate) {
+          // Only the corrective copy would feed the same reset loop. The
+          // original scroll, input events and nested scrollers stay intact.
+          event.stopPropagation();
+          return;
+        }
+        if (y===anchor || y<0 || performance.now()<homeUntil) return;
+        destination=y;
+        clearTimeout(delayed);
+        if (!frame) frame=requestAnimationFrame(()=>check(false));
+      }
+      for (const type of input) window.addEventListener(type,interrupt,{capture:true,passive:true});
+      document.addEventListener('scroll',moved,{capture:true,passive:true});
+      window.addEventListener('pagehide',stop);
+      hidden.get(el).stopScroll=stop;
+      resetWatch={stop,pause};
+    }
     function protectScroll(el) {
       // Some publishers lock the page after the notice has already been
       // hidden. Watch only the two root elements for that short interval.
@@ -398,11 +519,15 @@
       return r.width>=innerWidth*.6 && r.height<=innerHeight*.27 &&
         (r.top<=24 || r.bottom>=innerHeight-24);
     }
-    function unblock(el,wall=false) {
+    function blockingPanel(wall) {
       for (const panel of document.querySelectorAll(modal+',[role=alertdialog]'))
         // A separate docked notice can stay visible and interactive while
         // scrolling is restored after a confirmed ad-block interruption.
-        if (visible(panel) && !(wall && passivePanel(panel))) return false;
+        if (visible(panel) && !(wall && passivePanel(panel))) return panel;
+      return null;
+    }
+    function unblock(el,wall=false) {
+      if (blockingPanel(wall)) return false;
       if (el.parentElement) for (const other of el.parentElement.children) {
         if (other===el || !other.matches(backdrop) || !visible(other) || other.querySelector(interactive) ||
             excerpt(other,50) || getComputedStyle(other).position!=='fixed') continue;
@@ -516,6 +641,7 @@
       if (!hide(el,'compatibility')) return false;
       unblock(el,true);
       protectScroll(el);
+      watchReset(el);
       return true;
     }
     function popup(el) {
@@ -535,7 +661,10 @@
       const name=label(el), mode=getComputedStyle(el).position;
       if (!el.matches(modal) && !['fixed','sticky','absolute'].includes(mode) &&
           !notice.test(name) && !el.hasAttribute('data-cookie-banner') && !el.hasAttribute('data-consent-banner')) return;
-      if (el.matches(modal) && flow.size && !passivePanel(el)) restoreFlow();
+      if (el.matches(modal) && (flow.size || resetWatch) && !passivePanel(el)) {
+        resetWatch?.pause(el);
+        restoreFlow();
+      }
       if (performance.now()<clicked || el.querySelector(credential)) return;
       const text=excerpt(el,900), both=name+' '+text;
       if (cookie.test(text) || notice.test(name) || el.hasAttribute('data-cookie-banner') || el.hasAttribute('data-consent-banner')) {

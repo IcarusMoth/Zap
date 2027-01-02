@@ -107,6 +107,95 @@ const path=require('node:path');
       await settle();
       await seen('#payment',true);
       assert.equal(await page.evaluate(()=>getComputedStyle(document.body).overflowY),'hidden');
+      for (const [handler,offset] of [['window',0],['document',360]]) {
+        await visit('publishing.example/'+handler);
+        await page.evaluate(y=>window.scrollTo(0,y),offset);
+        await settle();
+        await page.evaluate(([target,y])=>{
+          window.resets=0;
+          document.body.style.overflow='hidden';
+          document.body.style.top=-y+'px';
+          window[target].onscroll=()=>{
+            if (scrollY!==y) {
+              window.resets++;
+              window.scrollTo(0,y);
+            }
+          };
+        },[handler,offset]);
+        await insert('<section class="qx"><h2>Turn off your ad blocker</h2><button>Allow ads</button></section>'+
+          '<div id="inner" style="overflow:auto;height:80px"><div style="height:730px"></div></div>');
+        await seen('.qx',false);
+        await page.mouse.wheel(0,530);
+        await page.waitForFunction(y=>window.resets>0 && window.scrollY>y+200,offset);
+        await settle();
+        assert.ok(await page.evaluate(y=>scrollY>y+200,offset));
+        await page.evaluate(()=>{document.querySelector('#inner').scrollTop=150;});
+        await settle();
+        assert.equal(await page.evaluate(()=>document.querySelector('#inner').scrollTop),150);
+        for (const y of [1600,950,offset,1130]) {
+          await page.evaluate(y=>scrollTo(0,y),y);
+          await settle();await settle();
+          assert.equal(await page.evaluate(()=>scrollY),y);
+        }
+        await insert('<section role="dialog" aria-modal="true" id="access"><h2>Account</h2><input type=password></section>');
+        await seen('#access',true);
+        await settle();
+        await page.evaluate(()=>{
+          const dialog=document.querySelector('#access');
+          dialog.replaceWith(dialog.cloneNode(true));
+          document.body.style.overflow='hidden';
+          scrollTo(0,700);
+        });
+        await page.waitForTimeout(500);
+        await seen('#access',true);
+        await settle();await settle();
+        assert.equal(await page.evaluate(()=>scrollY),offset);
+        assert.equal(await page.evaluate(()=>getComputedStyle(document.body).overflowY),'hidden');
+        await page.evaluate(()=>document.querySelector('#access').remove());
+        await page.waitForFunction(()=>scrollY===1130 && getComputedStyle(document.body).overflowY==='auto');
+        await settle();
+        await page.mouse.wheel(0,250);
+        await page.waitForFunction(()=>scrollY>1250);
+        await settle();
+        assert.ok(await page.evaluate(()=>scrollY>1250));
+        assert.equal(await counter(),0);
+      }
+      await visit('press.example/delayed');
+      await page.evaluate(()=>{
+        window.onscroll=()=>{if (scrollY) setTimeout(()=>scrollTo(0,0),32);};
+      });
+      await insert('<div class="qx"><h2>Ad blocker detected</h2><button>Disable</button></div>');
+      await seen('.qx',false);
+      await page.evaluate(()=>scrollTo(0,750));
+      await page.waitForTimeout(250);
+      assert.equal(await page.evaluate(()=>scrollY),750);
+      await page.keyboard.press('Home');
+      await page.waitForTimeout(250);
+      assert.equal(await page.evaluate(()=>scrollY),0);
+      await page.evaluate(()=>history.pushState({},'','/next-story'));
+      await page.evaluate(()=>scrollTo(0,450));
+      await page.waitForTimeout(250);
+      assert.equal(await page.evaluate(()=>scrollY),0);
+      await visit('local.example/early-dialog');
+      await page.evaluate(()=>{
+        document.body.style.overflow='hidden';
+        window.onscroll=()=>scrollTo(0,0);
+      });
+      await insert('<div class="qx">Turn off your ad blocker<button>Disable</button></div>');
+      await seen('.qx',false);
+      await insert('<section role="dialog" aria-modal="true" id="early"><input type=password></section>');
+      await page.waitForFunction(()=>getComputedStyle(document.body).overflowY==='hidden');
+      await page.evaluate(()=>document.querySelector('#early').remove());
+      await page.waitForFunction(()=>getComputedStyle(document.body).overflowY==='auto');
+      await page.mouse.wheel(0,440);
+      await page.waitForFunction(()=>scrollY>200);
+      await settle();
+      assert.ok(await page.evaluate(()=>scrollY>200));
+      await visit('unrelated.example/app');
+      await page.evaluate(()=>window.onscroll=()=>scrollTo(0,0));
+      await page.mouse.wheel(0,720);
+      await settle();await settle();
+      assert.equal(await page.evaluate(()=>scrollY),0);
       await visit('events.example/replace-text');
       await insert('<div class="qx"><h2> </h2><button>Continue</button></div>');
       await settle();
@@ -192,7 +281,7 @@ const path=require('node:path');
         }
       });
       assert.deepEqual(errors,[]);
-      console.log('PASS',width,'px, delayed portals, focus, scroll, shadow DOM, safe dialogs, inline frames, fallback and element reuse');
+      console.log('PASS',width,'px, delayed portals, focus, scroll resets, modal handoff, shadow DOM, safe dialogs, inline frames, fallback and element reuse');
       await ctx.close();
     }
   } finally {await browser.close();}

@@ -203,15 +203,15 @@ void checkUpdates() {
     auto current=parse(row("-","-"));
     assert(current.state==State::ok && !current.ready() &&
            current.filters==1800000000 && current.checked==1800000001);
-    auto release=row("0.8.2",sha);
+    auto release=row("0.8.3",sha);
     auto offer=parse(release);
-    assert(offer.ready() && offer.filename()==L"Zap-0.8.2-Windows-x64-Setup.exe");
-    assert(canAutomate(offer,true,true,"") && canAutomate(offer,true,true,"0.8.1"));
-    assert(!canAutomate(offer,true,true,"0.8.2") && !canAutomate(offer,false,true,""));
+    assert(offer.ready() && offer.filename()==L"Zap-0.8.3-Windows-x64-Setup.exe");
+    assert(canAutomate(offer,true,true,"") && canAutomate(offer,true,true,"0.8.2"));
+    assert(!canAutomate(offer,true,true,"0.8.3") && !canAutomate(offer,false,true,""));
     assert(!canAutomate(offer,true,false,"") && !canAutomate(current,true,true,""));
     assert(canApply(offer,parse(release)) && !canApply(offer,current));
-    assert(!canApply(offer,parse(row("0.8.3",sha))));
-    assert(!canApply(offer,parse(row("0.8.2",std::string(64,'a')))));
+    assert(!canApply(offer,parse(row("0.8.4",sha))));
+    assert(!canApply(offer,parse(row("0.8.3",std::string(64,'a')))));
     for(auto status:{"offline","error","unconfigured"}) {
         auto result=parse(status+release.substr(2));
         assert(result.state!=State::invalid && !result.ready() && !canApply(offer,result));

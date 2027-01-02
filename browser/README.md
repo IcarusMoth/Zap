@@ -7,7 +7,9 @@ The extension adds browser request and page filtering on macOS and Windows. The 
 
 ## Protection controls
 
-On permitted sites, Zap checks for requests to disable ad blocking, including unnamed overlays, delayed changes to a panel and open shadow roots. It uses wording and page structure together. Zap hides matching notices locally and checks for a second scroll lock for up to eight seconds. It never accepts a request to allow ads. Forms, security challenges and unrelated dialogs stay available.
+On permitted sites, Zap checks for requests to disable ad blocking, including unnamed overlays, delayed changes to a panel and open shadow roots. It uses wording and page structure together. Zap hides matching notices locally and checks for a second CSS scroll lock for up to eight seconds. It never accepts a request to allow ads. Forms, security challenges and unrelated dialogs stay available.
+
+If a page script snaps the document back to the position of a hidden notice, Zap restores the attempted scroll. A separate dialog can still take focus. When it closes, Zap checks for a leftover lock and restores the reading position if the page jumped back. These checks run locally and follow the ad-block notice compatibility setting.
 
 Placement checks combine ad labels, dedicated containers and media or link details. They cover inline ad frames, linked sponsor images, promotional cards, fallback banners and empty placeholders. An image’s dimensions alone never determine whether Zap hides it. A page may still contain ads or blank spaces when it lacks reliable markers.
 

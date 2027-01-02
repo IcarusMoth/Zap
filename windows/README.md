@@ -1,4 +1,4 @@
-# Zap 0.8.2 for Windows
+# Zap 0.8.3 for Windows
 
 Run **Zap.exe** from the extracted Windows ZIP as a regular user on Windows 10 or 11 x64. It is a portable, unsigned development build. The lightning icon appears in the notification area, sometimes under the hidden icons arrow. Zap does not install a driver, add a certificate, change startup settings or block any hosts on first launch.
 

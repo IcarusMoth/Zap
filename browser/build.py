@@ -129,7 +129,7 @@ def compile_rules(hosts, domains, paths, fixed=()):
 def manifest(firefox):
     icons = {str(n): "icons/" + str(n) + ".png" for n in (16, 32, 128)}
     out = {
-        "manifest_version": 3, "version": "0.8.2", "name": "Zap",
+        "manifest_version": 3, "version": "0.8.3", "name": "Zap",
         "description": "Block ad requests, hide ad slots and learn site-specific filters. Right-click an item to Zap it.",
         "icons": icons, "incognito": "not_allowed",
         "permissions": ["declarativeNetRequest", "storage", "scripting", "contextMenus", "activeTab", "nativeMessaging", "alarms"],
