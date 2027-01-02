@@ -54,7 +54,7 @@ async function refresh(w){
   assert.deepEqual(test.css,['aside.promo']);
   assert.equal(test.rules.filter(r=>r.priority===2).length,2);
   assert.equal(test.rules.filter(r=>r.priority===3).length,2);
-  assert(test.rules.every(r=>!r.condition.urlFilter.includes('static.') || r.condition.initiatorDomains?.[0]===site));
+  assert(test.rules.every(r=>!r.condition.urlFilter?.includes('static.') || r.condition.initiatorDomains?.[0]===site));
   // Simulate interrupted installation, stale dynamic rules and script removal.
   await b.evaluate(async()=>{
     const dnr=chrome.declarativeNetRequest;
@@ -63,7 +63,16 @@ async function refresh(w){
     await chrome.scripting.unregisterContentScripts();
   });
   test=await refresh(b);
-  assert.deepEqual(test.pack.sort(),['delivery','playback']);assert.equal(test.scripts,3);assert.equal(test.rules.length,4);
+  assert.deepEqual(test.pack.sort(),['delivery','playback']);assert.equal(test.scripts,3);assert.equal(test.rules.filter(r=>r.id>=1000000 || r.id<800000).length,4);
+  assert(test.rules.some(r=>r.action.requestHeaders?.some(h=>h.header==='Sec-GPC' && h.value==='1')));
+  assert(await a.evaluate(async()=> (await ZapNetwork.change('cookies',false)).shared));
+  await refresh(b);
+  assert.equal(await b.evaluate(async()=> (await chrome.storage.local.get('zapOptions')).zapOptions.cookies),false);
+  assert(await b.evaluate(async()=> (await ZapNetwork.backup('save')).ok));
+  assert(await a.evaluate(async()=> (await ZapNetwork.change('cookies',true)).shared));
+  assert(await b.evaluate(async()=> (await ZapNetwork.backup('restore')).ok));
+  await refresh(a);
+  assert.equal(await a.evaluate(async()=> (await chrome.storage.local.get('zapOptions')).zapOptions.cookies),false);
   fs.writeFileSync(path.join(local,'exceptions.txt'),name+'\n');
   fs.writeFileSync(path.join(local,'learned-dns.txt'),'ads.requestsite.org\n');
   test=await refresh(b);
@@ -73,7 +82,7 @@ async function refresh(w){
     const dnr=chrome.declarativeNetRequest;
     const {matchedRules}=await dnr.testMatchOutcome({url:'https://'+host+'/creative.png',type:'image',initiator:'https://publisher.org'});
     const rules=await dnr.getDynamicRules();
-    return matchedRules.map(m=>rules.find(r=>r.id===m.ruleId)?.action.type);
+    return matchedRules.map(m=>rules.find(r=>r.id===m.ruleId)?.action.type).filter(action=>action!=='modifyHeaders');
   },host);
   assert.deepEqual(await match(name),['allow']);
   assert.deepEqual(await match('child.'+name),[]);
@@ -93,7 +102,7 @@ async function refresh(w){
   fs.writeFileSync(path.join(local,'exceptions.txt'),'');
   test=await refresh(b);
   assert.deepEqual(test.css,[]);
-  assert.equal(test.rules.filter(r=>r.condition.urlFilter.includes(name)).length,0);
+  assert.equal(test.rules.filter(r=>r.condition.urlFilter?.includes(name)).length,0);
   assert.equal(test.rules.filter(r=>r.priority===2).length,1);
   assert.equal(fs.readFileSync(path.join(local,'shared-hosts.txt'),'utf8'),'');
   console.log('PASS two real Chromium profiles with ZapDNS, selective sharing, exceptions, DNS learning, Undo, static, dynamic and player repair');

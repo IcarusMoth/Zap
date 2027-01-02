@@ -430,6 +430,11 @@ int main() {
     auto stationary=anchor({5,10,20,30},100,100,240,300);
     assert(stationary.x==5 && stationary.y==10);
     assert(!validCover(anchor({30,40,50,50},100,100,32,32),32,32));
+    assert(safeAnchor({70,60,20,30},100,100,110,105).x==80);
+    assert(safeAnchor({70,60,20,30},100,100,151,105).w==0);
+    assert(safeAnchor({70,60,20,30},100,100,108,66).w==0);
+    assert(safeAnchor({39,5,20,10},100,100,80,105).w==0);
+    assert(safeAnchor({0,0,100,72},100,100,140,140).w==0);
     assert(overlaps(a,{90,60,70,80}));
     assert(!overlaps(a,{100,80,20,40}));
     assert(dismissName(L"CLOSE AD"));

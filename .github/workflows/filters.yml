@@ -50,3 +50,59 @@ jobs:
               --title "Daily filters" --notes "Signed hostname lists and attribution for automatic updates." \
               dist/Zap-filters.zip dist/Zap-filters.json
           fi
+
+  browser-data:
+    # An outage at one of the threat providers must not prevent the primary
+    # desktop feed from shipping. Wait for the first-run release to exist.
+    needs: refresh
+    if: "!cancelled() && github.repository == 'IcarusMoth/Zap' && github.ref == 'refs/heads/main'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the scheduled public revision without credentials
+        run: |
+          case "${#GITHUB_SHA}" in
+            64) git init -q --object-format=sha256 ;;
+            40) git init -q --object-format=sha1 ;;
+            *) exit 1 ;;
+          esac
+          git remote add origin https://github.com/IcarusMoth/Zap.git
+          git fetch --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: dns/go.mod
+          cache: false
+      - name: Test the verifier and prepare bounded browser data
+        run: |
+          set -euo pipefail
+          mkdir -p dns/data "$RUNNER_TEMP/web"
+          cp shared/{maximum,expanded,suffixes}.txt dns/data/
+          go build -trimpath -o "$RUNNER_TEMP/zap-sign" tools/updates/main.go
+          cd dns
+          go test -run '^TestWebPolicy$' .
+          go test ../tools/updates/web/main.go ../tools/updates/web/main_test.go
+          go run ../tools/updates/web/main.go -output "$RUNNER_TEMP/web/Zap-web-input.json"
+          cd ..
+          node - "$RUNNER_TEMP/web/Zap-web-input.json" <<'JS'
+          require('./browser/src/policy.js');
+          const input = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
+          if (!input.Hosts.every(host => ZapPolicy.learnableSite(host))) throw Error('Browser rejected feed');
+          JS
+      - name: Sign the browser data with the filter key
+        env:
+          ZAP_FILTER_SEED: ${{ secrets.ZAP_FILTER_SEED }}
+        run: '"$RUNNER_TEMP/zap-sign" -mode web -assets "$RUNNER_TEMP/web"'
+      - name: Verify the finished asset with the desktop client
+        working-directory: dns
+        run: ZAP_WEB_VERIFY_FILE="$RUNNER_TEMP/web/Zap-web.json" go test -count=1 -run '^TestWebPublished$' -v .
+      - name: Publish only the signed browser data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view zap-filters --json isPrerelease --jq .isPrerelease | grep -qx true
+          gh release upload zap-filters "$RUNNER_TEMP/web/Zap-web.json" --clobber

@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	currentRelease = "0.7.9"
+	currentRelease = "0.8.0"
 	repository     = "IcarusMoth/Zap"
 	releases       = "https://github.com/" + repository + "/releases/"
 	maxInstaller   = 128 << 20
@@ -278,6 +278,31 @@ func (u updater) loadPack(doc releaseDoc) (*feedData, error) {
 	}
 	return unpackFeed(raw, doc.Files["Zap-filters.zip"])
 }
+
+// The active manifest remains the anti-replay watermark. Save exactly one
+// verified predecessor for cold starts and offline recovery.
+func (u updater) previousFeed() (releaseDoc, error) {
+	b, err := bounded(filepath.Join(u.dir, "filters-previous.json"), maxManifest)
+	if err != nil {
+		return releaseDoc{}, err
+	}
+	return u.keys.verify(b, "filters", u.now)
+}
+func (u updater) availablePack() (releaseDoc, *feedData, error) {
+	d, e := u.read("filters")
+	if e == nil {
+		if pack, err := u.loadPack(d); err == nil {
+			return d, pack, nil
+		}
+	}
+	old, err := u.previousFeed()
+	if err != nil || (e == nil && old.Published >= d.Published) {
+		return releaseDoc{}, nil, badUpdate
+	}
+	pack, err := u.loadPack(old)
+	return old, pack, err
+}
+
 func (u updater) installer(doc releaseDoc) (string, releaseAsset) {
 	name := installerName(doc.Version, runtime.GOOS)
 	return filepath.Join(u.dir, name), doc.Files[name]
@@ -297,6 +322,11 @@ func (u updater) refresh(kind string) error {
 		return err
 	}
 	old, oldErr := u.read(kind)
+	if kind == "filters" && oldErr != nil {
+		if known, e := u.previousFeed(); e == nil && (doc.Published < known.Published || doc.Version == known.Version && !sameAssets(doc, known)) {
+			return badUpdate
+		}
+	}
 	if oldErr == nil {
 		if doc.Published < old.Published || (kind == "app" && semver(doc.Version) < semver(old.Version)) {
 			return badUpdate
@@ -329,12 +359,33 @@ func (u updater) refresh(kind string) error {
 			}
 		}
 	}
+	var retired releaseDoc
+	if kind == "filters" && oldErr == nil && doc.Version != old.Version && u.completeFeed(old) {
+		path := filepath.Join(u.dir, "filters-previous.json")
+		retired, _ = u.previousFeed()
+		raw, e := bounded(filepath.Join(u.dir, "filters.json"), maxManifest)
+		if e != nil {
+			return e
+		}
+		known, e := u.keys.verify(raw, "filters", u.now)
+		if e != nil || known.Version != old.Version || !sameAssets(known, old) {
+			return badUpdate
+		}
+		if e = replaceLocal(path, raw); e != nil {
+			return e
+		}
+	}
 	if err := replaceLocal(filepath.Join(u.dir, kind+".json"), buf.Bytes()); err != nil {
 		return err
 	}
 	if oldErr == nil && doc.Version != old.Version {
 		if kind == "filters" {
-			u.removePack(old)
+			if retired.Version != "" && retired.Version != old.Version && retired.Version != doc.Version {
+				u.removePack(retired)
+			}
+			if keep, e := u.previousFeed(); e == nil && keep.Version != old.Version {
+				u.removePack(old)
+			}
 		} else {
 			path, asset := u.installer(old)
 			if matches(path, asset) {
@@ -482,12 +533,10 @@ func (u updater) report(state string) string {
 		if when := u.last(); when > 0 {
 			values[8] = fmt.Sprint(when)
 		}
-		if doc, err := u.read("filters"); err == nil {
-			if pack, e := u.loadPack(doc); e == nil {
-				values[1] = doc.Version
-				for i := 0; i < 4; i++ {
-					values[4+i] = digest(pack[i])
-				}
+		if doc, pack, err := u.availablePack(); err == nil {
+			values[1] = doc.Version
+			for i := 0; i < 4; i++ {
+				values[4+i] = digest(pack[i])
 			}
 		}
 		if doc, err := u.read("app"); err == nil && semver(doc.Version) > semver(currentRelease) {
@@ -519,6 +568,9 @@ func (u updater) check(mode string) string {
 	}
 	f := u.refresh("filters")
 	a := u.refresh("app")
+	// A separate, optional release asset. Its absence or rejection never
+	// interferes with app updates or the primary desktop filter channel.
+	_ = u.refreshWeb()
 	if a == nil && f != nil {
 		// A missing filter release must not prevent a separately signed
 		// update that can repair the filter client. Keep retrying both.

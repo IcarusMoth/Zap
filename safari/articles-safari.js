@@ -4,6 +4,7 @@
   if (window.top !== window || !/^https?:$/.test(location.protocol) || !location.hostname) return;
   const api = globalThis.browser;
   const site = location.hostname;
+  globalThis.ZapStart?.().catch(()=>{});
   const key = 'articleOff:' + site;
   api.runtime.onMessage.addListener((message, sender, answer) => {
     if (!api.runtime.id || sender?.id !== api.runtime.id ||

@@ -53,10 +53,17 @@ const html='<!doctype html><html><head><script>var ytInitialPlayerResponse = '+J
       ['https://notdoubleclick.net/normal','script',false],
       ['https://new.adviverse.com/placement','main_frame',false]
     ];
-    const matches=await worker.evaluate(async cases=>Promise.all(cases.map(async ([url,type])=>{
-      const result=await chrome.declarativeNetRequest.testMatchOutcome({url,type,initiator:'https://publisher.example.org'});
-      return result.matchedRules.length>0;
-    })),cases);
+    const matches=await worker.evaluate(async cases=>{
+      const dnr=chrome.declarativeNetRequest;
+      await indexRules();
+      return Promise.all(cases.map(async ([url,type])=>{
+        const result=await dnr.testMatchOutcome({url,type,initiator:'https://publisher.example.org'});
+        // A privacy header on a permitted resource does not block it.
+        const dynamic=await dnr.getDynamicRules();
+        return result.matchedRules.some(({rulesetId,ruleId})=>rulesetId!=='_dynamic' ||
+          dynamic.find(rule=>rule.id===ruleId)?.action.type!=='modifyHeaders');
+      }));
+    },cases);
     for (const [i,matched] of matches.entries()) assert.equal(matched,cases[i][2],cases[i][0]);
     console.log('PASS Chromium packaged delivery rules and ordinary-service controls',cases.length);
     const page=await context.newPage();

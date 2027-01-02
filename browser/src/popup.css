@@ -30,3 +30,16 @@ code{overflow-wrap:anywhere;font-size:11.5px}
 #articleOption[aria-checked=true]{color:#111;background:#fafafa;border-color:#fafafa}
 #openReader{width:100%;margin-top:10px;padding:6px 11px}
 #sponsorGrant{margin-top:10px;width:100%}
+#controls{margin-top:15px}
+#controls details{border-top:1px solid #303030;padding:2px 0}
+#controls summary{cursor:pointer;padding:10px 0;font-size:13px;font-weight:580;list-style:none}
+#controls summary::-webkit-details-marker{display:none}
+#controls summary::after{content:'+';float:right;color:#adadad}
+#controls details[open]>summary::after{content:'−'}
+#controls .row{border:0;padding:5px 0;line-height:1.25}
+#controls .row button{min-width:49px}
+#controls [aria-checked=true]{background:#f3f3f3;color:#121212;border-color:#efefef}
+#controls .buttons{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+#controls .buttons button{font-size:12px;padding:6px 10px}
+#controls p:not(:empty){margin:4px 0 8px}
+#controls details[open]{padding-bottom:8px}

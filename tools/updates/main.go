@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -74,9 +75,53 @@ func seedFor(dir, channel string, init bool) ed25519.PrivateKey {
 	return ed25519.NewKeyFromSeed(seed)
 }
 func pub(key ed25519.PrivateKey) string { return hex.EncodeToString(key.Public().(ed25519.PublicKey)) }
+
+type webInput struct {
+	Hosts, Markers []string
+	Notice         string
+}
+
+func signWeb(folder string, key ed25519.PrivateKey) {
+	path := filepath.Join(folder, "Zap-web-input.json")
+	info, err := os.Lstat(path)
+	fatal(err)
+	require(info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= 245000, "Invalid browser policy input")
+	raw, err := os.ReadFile(path)
+	fatal(err)
+	var input webInput
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	fatal(decoder.Decode(&input))
+	require(decoder.Decode(new(any)) == io.EOF, "Unexpected trailing browser data")
+	require(len(input.Hosts) >= 1000 && len(input.Hosts) <= 8000 && len(input.Markers) > 0 && len(input.Markers) <= 48 &&
+		len(input.Notice) > 100 && len(input.Notice) <= 4096, "Invalid browser policy shape")
+	host := regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
+	marker := regexp.MustCompile(`^[a-z0-9][a-z0-9-]{4,62}[a-z0-9]$`)
+	for i, name := range input.Hosts {
+		require(len(name) <= 253 && host.MatchString(name) && (i == 0 || name > input.Hosts[i-1]), "Invalid browser host")
+	}
+	for i, token := range input.Markers {
+		require(marker.MatchString(token) && (i == 0 || token > input.Markers[i-1]), "Invalid reader token")
+	}
+	now := time.Now().Unix()
+	// Always construct the signed object ourselves. Never sign arbitrary
+	// upstream bytes or accept an input-supplied channel or timestamp.
+	payload, err := json.Marshal(struct {
+		Schema                       int
+		Repository, Channel, Version string
+		Published                    int64
+		webInput
+	}{1, "IcarusMoth/Zap", "web", fmt.Sprint(now), now, input})
+	fatal(err)
+	require(len(payload) <= 245000, "Browser policy is too large")
+	out, err := json.Marshal(envelope{payload, ed25519.Sign(key, payload)})
+	fatal(err)
+	writeNew(filepath.Join(folder, "Zap-web.json"), append(out, '\n'), 0644)
+	fmt.Println("Signed Zap-web.json")
+}
 func main() {
 	dir := flag.String("keys", "", "directory for local release keys")
-	mode := flag.String("mode", "", "init, app or filters")
+	mode := flag.String("mode", "", "init, app, filters or web")
 	version := flag.String("version", "", "stable app version")
 	folder := flag.String("assets", "", "directory containing release files")
 	config := flag.String("config", "dns/release_keys.go", "public trust anchors")
@@ -98,12 +143,20 @@ func main() {
 		writeNew(*config, []byte(code), 0644)
 		return
 	}
-	require((*mode == "app" || *mode == "filters") && *folder != "", "Specify -mode and -assets")
-	key := seedFor(*dir, *mode, false)
+	require((*mode == "app" || *mode == "filters" || *mode == "web") && *folder != "", "Specify -mode and -assets")
+	channel := *mode
+	if channel == "web" {
+		channel = "filters"
+	}
+	key := seedFor(*dir, channel, false)
 	pins, err := os.ReadFile(*config)
 	fatal(err)
-	pat := regexp.MustCompile("(?m)^const " + *mode + "PublicKey = \"" + pub(key) + "\"$")
+	pat := regexp.MustCompile("(?m)^const " + channel + "PublicKey = \"" + pub(key) + "\"$")
 	require(pat.Match(pins), "Key does not match the published trust anchor")
+	if *mode == "web" {
+		signWeb(*folder, key)
+		return
+	}
 	doc := release{1, "IcarusMoth/Zap", *mode, *version, time.Now().Unix(), map[string]asset{}}
 	names := []string{"Zap-filters.zip"}
 	limit := int64(4000000)

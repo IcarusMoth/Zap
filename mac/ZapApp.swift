@@ -22,6 +22,10 @@ private final class PanelContent<Content: View>: NSHostingView<Content> {
 @MainActor
 final class ZapApp: NSObject, NSApplicationDelegate, ObservableObject, NSMenuDelegate {
     @Published var rules = [CoverRule]()
+    @Published private(set) var temporary = false
+    @Published var matchSimilar = false
+    @Published private(set) var coverOnly = Set(UserDefaults.standard.stringArray(forKey:"CoverOnlyApps") ?? [])
+    @Published private(set) var hiddenApps = Set(UserDefaults.standard.stringArray(forKey:"PausedCoverApps") ?? [])
     @Published var blocked = [String]()
     @Published var automaticCount: Int? = 0
     @Published var alreadyAutomatic = Set<String>()
@@ -176,9 +180,9 @@ final class ZapApp: NSObject, NSApplicationDelegate, ObservableObject, NSMenuDel
     func reload() {
         refreshInspectionAccess()
         do {
-            rules = try store.read()
+            rules = try store.read() + rules.filter(\.temporary)
             readFailed = false
-            coordinator.apply(rules)
+            applyCovers()
         } catch {
             readFailed = true
             warn("Couldn’t read saved covers", "No stored cover will be overwritten. " + error.localizedDescription)
@@ -230,8 +234,21 @@ final class ZapApp: NSObject, NSApplicationDelegate, ObservableObject, NSMenuDel
             item.isEnabled = !working
         }
         add("Arm Zap", "scope", #selector(arm))
+        add("Temporary Zap", "timer", #selector(armTemporary))
         add("Automatic protection…", "shield", #selector(showProtection))
         add("Manage rules…", "slider.horizontal.3", #selector(showHome))
+        add("Protection report…", "chart.bar", #selector(report))
+        let backups = NSMenu(title:"Cover backup")
+        backups.autoenablesItems = false
+        for (label, action) in [("Back up saved covers…", #selector(backupCovers)),
+                                ("Restore missing covers…", #selector(restoreCovers))] {
+            let item = backups.addItem(withTitle:label, action:action, keyEquivalent:"")
+            item.target = self
+            item.isEnabled = !working && !readFailed
+        }
+        let backup = menu.addItem(withTitle:"Cover backup",action:nil,keyEquivalent:"")
+        backup.submenu = backups
+        backup.image = NSImage(systemSymbolName:"externaldrive", accessibilityDescription:nil)
         add(paused ? "Show covers" : "Pause covers", paused ? "eye" : "eye.slash", #selector(togglePause))
         if !rules.isEmpty { add("Remove last cover…", "arrow.uturn.backward", #selector(removeLast)) }
         menu.addItem(.separator())
@@ -284,18 +301,72 @@ final class ZapApp: NSObject, NSApplicationDelegate, ObservableObject, NSMenuDel
         items[i].enabled = value
         _ = commit(items)
     }
+    func toggleLearning(_ bundle: String) {
+        if !coverOnly.insert(bundle).inserted { coverOnly.remove(bundle) }
+        UserDefaults.standard.set(coverOnly.sorted(), forKey:"CoverOnlyApps")
+    }
+    func toggleApp(_ bundle: String) {
+        if !hiddenApps.insert(bundle).inserted { hiddenApps.remove(bundle) }
+        UserDefaults.standard.set(hiddenApps.sorted(), forKey:"PausedCoverApps")
+        applyCovers()
+    }
+    private func applyCovers(binding: (UUID,TargetWindow)? = nil) {
+        coordinator.apply(rules.map { item in
+            var copy = item
+            if hiddenApps.contains(item.bundle) { copy.enabled = false }
+            return copy
+        }, binding: binding)
+    }
+    @objc private func report() {
+        let dns = LiveDNS.shared
+        let health = dns.needsRepair ? "Needs repair" : dns.active ? "On" : dns.starting ? "Starting" : "Off"
+        let exceptions = (try? LocalPolicy.local.entries().count).map(String.init) ?? "Unavailable"
+        let manual = (try? HostRules.active().count).map(String.init) ?? "Unavailable"
+        let automatic = (try? Automatic.summary().count).map(String.init) ?? "Unavailable"
+        let temporaryCount = rules.filter(\.temporary).count
+        let lines = ["Live DNS · \(health)", "Automatic host rules · \(automatic)", "Manual host rules · \(manual)",
+                     "Active exceptions · \(exceptions)", "Element inspection · \(trusted ? "On" : "Off")",
+                     "Window covers · \(rules.count - temporaryCount) saved, \(temporaryCount) temporary",
+                     "Paused apps · \(hiddenApps.count)", "Apps excluded from picker learning · \(coverOnly.count)"]
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Protection report"
+        alert.informativeText = lines.joined(separator:"\n")
+        alert.runModal()
+    }
+    @objc private func backupCovers() {
+        let saved = rules.filter { !$0.temporary }
+        guard !saved.isEmpty else { warn("No saved covers", "Temporary covers stay in memory."); return }
+        guard confirm("Back up \(saved.count) saved covers?", "Replace the local cover backup on this Mac. Host rules and temporary covers are excluded.", "Back up") else { return }
+        do {
+            guard try store.read() == saved else { reload(); warn("Saved covers changed", "Review the updated rules and try again."); return }
+            try store.backup.write(saved)
+        } catch { warn("Backup failed", error.localizedDescription) }
+    }
+    @objc private func restoreCovers() {
+        do {
+            let missing = try store.backup.missing(from:rules)
+            guard !missing.isEmpty else { warn("No missing covers", "No additional saved covers were found in the local backup."); return }
+            guard confirm("Restore \(missing.count) covers?", "Keep existing covers and add missing ones from this Mac’s backup.", "Restore") else { return }
+            _ = commit(rules + missing)
+        } catch { warn("Restore failed", error.localizedDescription) }
+    }
     func remove(_ id: UUID) {
         guard let item = rules.first(where: { $0.id == id }),
               confirm("Remove this cover?", item.summary, "Remove") else { return }
         _ = commit(rules.filter { $0.id != id })
     }
     private func commit(_ items: [CoverRule], binding: (UUID,TargetWindow)? = nil) -> Bool {
-        guard !readFailed else { warn("Saved covers unavailable","Refresh the saved rules and try again."); return false }
         do {
-            guard try store.read() == rules else { reload(); warn("Saved covers changed", "Review the updated rules and try again."); return false }
-            try store.write(items)
+            let before = rules.filter { !$0.temporary }
+            let after = items.filter { !$0.temporary }
+            if before != after {
+                guard !readFailed else { warn("Saved covers unavailable","Refresh the saved rules and try again."); return false }
+                guard try store.read() == before else { reload(); warn("Saved covers changed", "Review the updated rules and try again."); return false }
+                try store.write(after)
+            }
             rules = items
-            coordinator.apply(rules, binding: binding)
+            applyCovers(binding:binding)
             return true
         } catch { warn("Couldn’t save the cover", error.localizedDescription); return false }
     }
@@ -342,7 +413,9 @@ final class ZapApp: NSObject, NSApplicationDelegate, ObservableObject, NSMenuDel
         }
     }
 
-    @objc func arm() {
+    @objc func arm() { armPicker(temporary:false) }
+    @objc func armTemporary() { armPicker(temporary:true) }
+    private func armPicker(temporary:Bool) {
         guard !working else { return }
         protection.hide()
         endPreview()
@@ -352,8 +425,9 @@ final class ZapApp: NSObject, NSApplicationDelegate, ObservableObject, NSMenuDel
         picker.arm { [weak self] result in
             guard let self else { return }
             if let result {
+                self.temporary = temporary
                 self.begin(result)
-                if self.target != nil { self.learn(result) }
+                if self.target != nil && !temporary && !self.coverOnly.contains(result.bundleID) { self.learn(result) }
             }
             else { self.coordinator.paused = self.paused }
         }
@@ -371,7 +445,9 @@ final class ZapApp: NSObject, NSApplicationDelegate, ObservableObject, NSMenuDel
             warn("Choose an app window","The selected area is outside a supported desktop window. Arm Zap again and right-click inside the app.")
             return
         }
-        learningStatus = nil
+        matchSimilar = false
+        learningStatus = temporary ? "Only this window until Zap quits. No host changes." :
+            coverOnly.contains(selection.bundleID) ? "Host learning skipped for this app." : nil
         target = selection
         snapshot = w
         area = nil
@@ -562,8 +638,9 @@ final class ZapApp: NSObject, NSApplicationDelegate, ObservableObject, NSMenuDel
             return
         }
         var saved = CoverRule(bundle: target.bundleID,version: version,app: target.appName,placement: placement,tint: tint)
+        saved.scope = temporary ? .session : matchSimilar ? .matching : nil
         var updated = rules
-        if let index = updated.firstIndex(where: { $0.bundle == saved.bundle && $0.version == version && $0.placement == placement }) {
+        if let index = updated.firstIndex(where: { $0.sameSlot(saved) }) {
             saved.id = updated[index].id
             updated.remove(at:index)
         }
@@ -571,6 +648,7 @@ final class ZapApp: NSObject, NSApplicationDelegate, ObservableObject, NSMenuDel
         guard commit(updated, binding: (saved.id,w)) else { return }
         endPreview()
         if paused { warn("Cover saved while paused", "Choose Show covers from the Zap menu to display it.") }
+        else if hiddenApps.contains(saved.bundle) { warn("Covers paused for this app", "Resume them from the cover’s menu in Manage rules.") }
         app.activate(options: [])
     }
     func confirmDismiss() {

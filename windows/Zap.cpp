@@ -618,9 +618,10 @@ bool select(Selection &p,const Target *t=nullptr) {
     return p.success;
 }
 
-void previewCover(Target t,Box selected) {
+void previewCover(Target t,Box selected,bool temporary=false,bool matching=false) {
     if(rules.size()>=maxRules) { notice(L"Remove a saved cover before adding another.");return;}
-    while(unchanged(t) && unambiguous(t)) {
+    if(matching) t.signature.follow=matchingWindows;
+    while(unchanged(t) && (temporary || matching || unambiguous(t))) {
         if(!fits(selected,t.signature.width,t.signature.height)) {
             SetForegroundWindow(t.hwnd);
             Selection dragArea;
@@ -640,23 +641,29 @@ void previewCover(Target t,Box selected) {
         tintMask(mask,t.signature.tint);
         SetWindowPos(mask,HWND_TOP,bounds.x,bounds.y,bounds.w,bounds.h,SWP_NOACTIVATE|SWP_SHOWWINDOW);
         Preview preview{t,mask,bounds};
-        wstring body=baseName(t.signature.path)+L" · "+dimensions(selected)+
-          L"\n\nThis area stays covered in every view of the matching window, even after restart. "
-          L"Clicks are blocked. Downloads and audio continue.";
-        auto decision=choose(L"Preview cover",body,{{101,L"Save cover",true},{102,L"Redraw area"}},&preview);
+        wstring body=baseName(t.signature.path)+L" · "+dimensions(selected)+L"\n\n";
+        body+=temporary?L"Only this window until Zap quits. No host changes. ":
+              matching?L"Also covers same-size windows with the same app version, class and scaling. ":
+              L"This area stays covered in every view of the matching window, even after restart. ";
+        body+=L"Clicks are blocked. Downloads and audio continue.";
+        auto decision=choose(L"Preview cover",body,{{101,temporary?L"Cover once":L"Save cover",true},{102,L"Redraw area"}},&preview);
         t=preview.target;
         DestroyWindow(mask);
         if(decision==102) {selected={};continue;}
         if(decision!=101) return;
-        if(!unchanged(t) || !unambiguous(t) || coveredByOther(t.hwnd,bounds)) break;
-        for(const auto &r:rules) if(overlaps(selected,placed(r.value,t.signature))) {
+        if(!unchanged(t) || (!temporary && !matching && !unambiguous(t)) || coveredByOther(t.hwnd,bounds)) break;
+        for(const auto &r:rules) if((!r.temporary() || (r.bound==t.hwnd && r.pid==t.pid)) &&
+                                   overlaps(selected,placed(r.value,t.signature))) {
             notice(L"A saved cover overlaps this area. Remove it first."); return;
         }
         t.signature.region=selected;
-        if(!save(t.signature)) notice(L"The cover could not be saved.");
+        if(!temporary && !save(t.signature)) notice(L"The cover could not be saved.");
         else {
-            readRules(rules);
-            if(paused) notice(L"Cover saved. Resume covers from the Zap menu to show it.");
+            if(temporary) rules.push_back({t.signature,L"",t.hwnd,t.pid});
+            else reloadRules();
+            if(paused) notice(L"Resume covers from the Zap menu to show this cover.");
+            else if(coverPolicy(t.signature.path)&hideCovers)
+                notice(L"Covers are paused for this app. Resume them from the cover menu.");
             SetForegroundWindow(t.hwnd);
         }
         return;
@@ -664,7 +671,20 @@ void previewCover(Target t,Box selected) {
     notice(L"Window changed or more than one window matches. Select a unique window and try again.");
 }
 
-void arm() {
+void appSettings(const wchar_t *path) {
+    auto flags=coverPolicy(path);
+    auto action=choose(L"App settings",baseName(path)+
+        L"\n\nLearning applies to future picks. Existing host rules still affect all apps.",
+        {{101,flags&hideCovers?L"Resume covers for this app":L"Pause covers for this app"},
+         {102,flags&skipLearning?L"Learn hosts from future picks":L"Skip learning on future picks"}});
+    if(action!=101 && action!=102) return;
+    flags^=action==101?hideCovers:skipLearning;
+    auto status=flags?RegSetKeyValueW(HKEY_CURRENT_USER,policyKey,path,REG_DWORD,&flags,sizeof flags):
+                      RegDeleteKeyValueW(HKEY_CURRENT_USER,policyKey,path);
+    if(status!=ERROR_SUCCESS) notice(L"App settings could not be saved.");
+}
+
+void arm(bool temporary=false) {
     Selection selection;
     if(!select(selection)) return;
     Target t{};
@@ -687,7 +707,9 @@ void arm() {
         area.x-=t.origin.x; area.y-=t.origin.y;
         if(fits(area,t.signature.width,t.signature.height)) details+=L"\n"+dimensions(area);
     } else details+=L"\nNo accessible control identified.";
-    if(q && !q->host.empty() && unchanged(t)) {
+    if(temporary) details+=L"\n\nOnly this window until Zap quits. No host changes.";
+    else if(coverPolicy(t.signature.path)&skipLearning) details+=L"\n\nHost learning skipped for this app.";
+    else if(q && !q->host.empty() && unchanged(t)) {
         details+=L"\nAd host · "+q->host;
         details+=L"\n\n"+learnSelection(q->host);
     } else details+=L"\n\nAd source unverified. Covers hide a fixed area.";
@@ -695,9 +717,13 @@ void arm() {
     if(sensible(area,t.signature.width,t.signature.height))
         buttons.push_back({102,L"Cover element",true});
     buttons.push_back({103,L"Draw cover",buttons.empty()});
+    if(!temporary) buttons.push_back({105,L"Cover same-size windows…"});
     if(q && q->dismissible) buttons.push_back({101,L"Dismiss ad once"});
-    buttons.push_back({104,L"Review hosts…"});
-    int action=choose(L"Inspect element",details,buttons);
+    if(!temporary) {
+        buttons.push_back({104,L"Review hosts…"});
+        buttons.push_back({106,L"App settings…"});
+    }
+    int action=choose(temporary?L"Temporary Zap":L"Inspect element",details,buttons);
     if(q) {
         q->invoke=action==101 && unchanged(t);
         SetEvent(q->command);
@@ -707,17 +733,23 @@ void arm() {
             return;
         }
     }
-    if(action==102 || action==103) previewCover(t,action==102?area:Box{});
+    if(action==102 || action==103) previewCover(t,action==102?area:Box{},temporary);
+    if(action==105) previewCover(t,sensible(area,t.signature.width,t.signature.height)?area:Box{},false,true);
     if(action==104) manageHosts(q?q->host:L"");
+    if(action==106) appSettings(t.signature.path);
 }
 
 void undo(size_t index) {
     if(index>=rules.size()) return;
     auto r=rules[index];
-    if(choose(L"Remove this cover?",baseName(r.value.path)+L"\n"+dimensions(r.value.region),
-              {{101,L"Remove cover",true}})!=101) return;
+    auto action=choose(L"Window cover",baseName(r.value.path)+L"\n"+dimensions(r.value.region)+
+        (r.temporary()?L" · Temporary":r.value.follow==matchingWindows?L" · Same-size windows":L""),
+        {{101,L"Remove cover"},{102,L"App settings…"}});
+    if(action==102) {appSettings(r.value.path);return;}
+    if(action!=101) return;
+    if(r.temporary()) {rules.erase(rules.begin()+index);return;}
     if(RegDeleteKeyValueW(HKEY_CURRENT_USER,key,r.uid.c_str())!=ERROR_SUCCESS) notice(L"Could not remove this cover.");
-    readRules(rules);
+    reloadRules();
 }
 
 void togglePause() {
@@ -735,7 +767,8 @@ bool manageCovers() {
         std::vector<ui::Choice> rows;
         for(size_t i=start;i<end;++i) {
             auto &r=rules[i].value;
-            rows.push_back({100+int(i),baseName(r.path)+L" · "+dimensions(r.region),false,L"Remove"});
+            rows.push_back({100+int(i),baseName(r.path)+L" · "+dimensions(r.region),false,
+                rules[i].temporary()?L"Temporary":r.follow==matchingWindows?L"Similar":L"Manage"});
         }
         if(start) rows.push_back({170,L"Previous"});
         if(end<rules.size()) rows.push_back({171,L"Next"});
@@ -810,13 +843,71 @@ void tray(DWORD command) {
         notice(L"Could not create the Zap tray icon. Restart Zap to try again.");
 }
 
+void protectionReport() {
+    std::string current;
+    wstring text=L"Live DNS · ";
+    text+=startup::ready()?L"Running":startup::active()?L"Connecting":!startup::enabled()?L"Off":
+          startup::approved()?L"Offline":L"Needs approval";
+    if(readWindowsRules(current)) {
+        auto count=[](const Automatic &section)->wstring {
+            return section.state==Automatic::damaged?L"Needs review":to_wstring(section.domains.size());
+        };
+        text+=L"\nAutomatic host rules · "+count(activeSection(current));
+        text+=L"\nLearned host rules · "+count(learnedSection(current));
+        text+=L"\nManual host rules · "+to_wstring(manualCount(current));
+    } else text+=L"\nWindows host rules · Unavailable";
+    Exceptions list;
+    text+=L"\nActive exceptions · "+(sharing::load(list)?to_wstring(list.size()):L"Unavailable");
+    auto temporary=std::count_if(rules.begin(),rules.end(),[](const auto &r){return r.temporary();});
+    text+=L"\nWindow covers · "+to_wstring(rules.size()-temporary)+L" saved, "+to_wstring(temporary)+L" temporary";
+    choose(L"Protection report",text,{{101,L"Done",true}});
+}
+
+// Keep local cover backups separate from the shared DNS data. Executable
+// paths, class names and layout information never go to the sync worker.
+void backupCovers(bool restore) {
+    constexpr wchar_t name[]=L"CoverBackupV1";
+    std::vector<Cover> saved;
+    if(!restore) {
+        for(const auto &rule:rules) if(!rule.temporary()) saved.push_back(rule.value);
+        if(saved.empty()) {notice(L"No saved covers. Temporary covers stay in memory.");return;}
+        if(choose(L"Back up saved covers?",L"Replace the local backup on this PC with "+to_wstring(saved.size())+
+                  L" saved covers. Temporary covers and host rules are excluded.",{{101,L"Back up",true}})!=101) return;
+        if(RegSetKeyValueW(HKEY_CURRENT_USER,updates::preferences,name,REG_BINARY,saved.data(),
+                           DWORD(saved.size()*sizeof(Cover)))!=ERROR_SUCCESS) notice(L"Cover backup failed.");
+        return;
+    }
+    saved.resize(maxRules);
+    DWORD bytes=DWORD(saved.size()*sizeof(Cover));
+    auto status=RegGetValueW(HKEY_CURRENT_USER,updates::preferences,name,RRF_RT_REG_BINARY,nullptr,saved.data(),&bytes);
+    if(status!=ERROR_SUCCESS || !bytes || bytes%sizeof(Cover)) {notice(L"No valid cover backup found on this PC.");return;}
+    saved.resize(bytes/sizeof(Cover));
+    std::vector<Cover> missing;
+    for(const auto &value:saved) {
+        if(!validRule(value)) {notice(L"Invalid cover backup. No covers restored.");return;}
+        auto matches=[&](const Cover &other) {
+            return sameWindow(value,other) && overlaps(value.region,other.region);
+        };
+        if(std::none_of(rules.begin(),rules.end(),[&](const auto &r){return !r.temporary() && matches(r.value);}) &&
+           std::none_of(missing.begin(),missing.end(),matches)) missing.push_back(value);
+    }
+    if(missing.empty()) {notice(L"No missing covers in this backup.");return;}
+    if(missing.size()+rules.size()>maxRules) {notice(L"Remove some covers before restoring this backup.");return;}
+    if(choose(L"Restore missing covers?",L"Keep existing covers and restore "+to_wstring(missing.size())+
+              L" missing covers from this PC’s backup.",{{101,L"Restore",true}})!=101) return;
+    for(const auto &cover:missing) if(!save(cover)) {notice(L"Some covers could not be restored.");break;}
+    reloadRules();
+}
+
 void menu() {
     auto skips=sharing::youtubeSkips();
     HMENU popup=CreatePopupMenu();
     AppendMenuW(popup,MF_STRING,1,L"Arm Zap\tRight-click an item");
+    AppendMenuW(popup,MF_STRING,16,L"Temporary Zap");
     SetMenuDefaultItem(popup,1,FALSE);
     AppendMenuW(popup,MF_STRING,6,L"Open Zap");
     AppendMenuW(popup,MF_STRING,7,L"Automatic protection…");
+    AppendMenuW(popup,MF_STRING,17,L"Protection report…");
     AppendMenuW(popup,MF_STRING,9,L"Startup…");
     updates::appendMenu(popup);
     AppendMenuW(popup,MF_SEPARATOR,0,nullptr);
@@ -828,10 +919,16 @@ void menu() {
     for(size_t k=0;k<rules.size();k++) {
         auto &r=rules[k].value;
         wstring label=baseName(r.path)+L" · "+dimensions(r.region);
+        if(rules[k].temporary()) label+=L" · Temporary";
+        else if(r.follow==matchingWindows) label+=L" · Same-size windows";
         for(auto &c:label) if(c==L'&') c=L'_';
         AppendMenuW(saved,MF_STRING,100+k,label.c_str());
     }
-    AppendMenuW(popup,MF_POPUP|(rules.empty()?MF_GRAYED:0),reinterpret_cast<UINT_PTR>(saved),L"Saved covers");
+    AppendMenuW(popup,MF_POPUP|(rules.empty()?MF_GRAYED:0),reinterpret_cast<UINT_PTR>(saved),L"Window covers");
+    auto backup=CreatePopupMenu();
+    AppendMenuW(backup,MF_STRING,18,L"Back up saved covers…");
+    AppendMenuW(backup,MF_STRING,19,L"Restore missing covers…");
+    AppendMenuW(popup,MF_POPUP,reinterpret_cast<UINT_PTR>(backup),L"Cover backup");
     AppendMenuW(popup,MF_STRING,3,L"Blocked hosts…");
     AppendMenuW(popup,MF_STRING,8,L"Learned hosts…");
     AppendMenuW(popup,MF_STRING,10,L"Exceptions…");
@@ -844,6 +941,9 @@ void menu() {
     PostMessageW(controller,WM_NULL,0,0);
     DestroyMenu(popup);
     if(action==1) arm();
+    if(action==16) arm(true);
+    if(action==17) protectionReport();
+    if(action==18 || action==19) backupCovers(action==19);
     if(action==2) togglePause();
     if(action==6) openZap();
     if(action==7) manageAutomatic();
@@ -862,6 +962,7 @@ void menu() {
 }
 
 LRESULT CALLBACK controllerProc(HWND h,UINT msg,WPARAM w,LPARAM l) {
+    if(msg==WM_TIMER && w==updates::syncTimer) { updates::syncIfConfigured(executable);return 0; }
     if(msg==WM_TIMER && w==updates::scheduleTimer) { updates::schedule(executable);return 0; }
     if(msg==WM_TIMER && w==updates::pollTimer) {
         if(!busy) {
@@ -885,6 +986,7 @@ LRESULT CALLBACK controllerProc(HWND h,UINT msg,WPARAM w,LPARAM l) {
     }
     if(msg==WM_DESTROY) {
         updates::closeChild();
+        updates::closeSync();
         startup::releaseProcess();
         if(startup::bridgeProcess) CloseHandle(startup::bridgeProcess);
         paused=true; refresh();
@@ -1014,6 +1116,8 @@ int APIENTRY wWinMain(HINSTANCE module,HINSTANCE,LPWSTR,int) {
         sharing::refresh();
         startup::onLaunch(executable);
         updates::schedule(executable);
+        updates::syncIfConfigured(executable);
+        SetTimer(controller,updates::syncTimer,15*60*1000,nullptr);
         if(updateFailed) updates::alert(L"The update failed. Open Updates in the tray menu to try again.");
         if(updated && startup::enabled() && !startup::approved()) {
             busy=true;

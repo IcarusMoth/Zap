@@ -70,6 +70,9 @@ func runNative() bool {
 }
 
 type exchange struct {
+	WebVersion    string          `json:"webVersion,omitempty"`
+	Preferences   preferences     `json:"preferences,omitempty"`
+	Backup        string          `json:"backup,omitempty"`
 	Playback      json.RawMessage `json:"playback,omitempty"`
 	FilterVersion string          `json:"filterVersion,omitempty"`
 	Version       int             `json:"v"`
@@ -83,7 +86,12 @@ type sponsorStatus struct {
 }
 
 type snapshot struct {
-	Filters *browserDelta `json:"filters,omitempty"`
+	Web            *webData      `json:"web,omitempty"`
+	Preferences    preferences   `json:"preferences,omitempty"`
+	DesktopVersion string        `json:"desktopVersion"`
+	CloudEnabled   bool          `json:"cloudEnabled,omitempty"`
+	LastSync       int64         `json:"lastSync,omitempty"`
+	Filters        *browserDelta `json:"filters,omitempty"`
 	sponsorStatus
 	Rows    []string         `json:"rows"`
 	Blocked []string         `json:"blocked"`
@@ -119,7 +127,17 @@ func nativeMessage(r io.Reader, w io.Writer, dir, state string) {
 			if len(req.Edits) == 0 {
 				reply, _ = json.Marshal(sponsorStatus{OK: true, SponsorMode: readSponsorMode(dir)})
 			}
-		} else if result, err := reconcile(dir, state, req.Edits, req.FilterVersion); err == nil {
+		} else if req.Preferences != nil {
+			if len(req.Edits) == 0 && req.Backup == "" {
+				if b, e := changePrefs(dir, req.Preferences); e == nil {
+					reply = b
+				}
+			}
+		} else if req.Backup != "" {
+			if len(req.Edits) == 0 && (req.Backup == "save" || req.Backup == "restore") && snapshotBackup(dir, req.Backup == "restore") == nil {
+				reply = []byte(`{"ok":true}`)
+			}
+		} else if result, err := reconcile(dir, state, req.Edits, req.FilterVersion, req.WebVersion); err == nil {
 			reply = result
 		}
 	}
@@ -316,6 +334,14 @@ func reconcile(dir, state string, edits []string, versions ...string) ([]byte, e
 		sponsorStatus: sponsorStatus{OK: true, SponsorMode: readSponsorMode(dir)},
 		Rows:          []string{}, Blocked: []string{}, Allowed: allowed,
 	}
+	out.DesktopVersion = currentRelease
+	out.Preferences, _ = prefsAt(dir)
+	if st, err := os.Lstat(filepath.Join(dir, cloudFile)); err == nil && st.Mode().IsRegular() {
+		out.CloudEnabled = true
+		if ok, err := os.Lstat(filepath.Join(dir, "sync-ok")); err == nil && ok.Mode().IsRegular() {
+			out.LastSync = ok.ModTime().Unix()
+		}
+	}
 	for _, row := range records {
 		out.Rows = append(out.Rows, row)
 	}
@@ -329,6 +355,9 @@ func reconcile(dir, state string, edits []string, versions ...string) ([]byte, e
 	}
 	delta, currentIdx := client.changes(last)
 	out.Filters = delta
+	if web := client.webPolicy(); web != nil && (len(versions) < 2 || web.Version != versions[1]) {
+		out.Web = web
+	}
 	if currentIdx != nil {
 		idx = *currentIdx
 	}
@@ -390,6 +419,11 @@ func reconcile(dir, state string, edits []string, versions ...string) ([]byte, e
 		out.Partial = true
 	}
 	result, err := json.Marshal(out)
+	if len(result) > maxMessage && out.Web != nil {
+		out.Web = nil
+		out.Partial = true
+		result, err = json.Marshal(out)
+	}
 	if len(result) > maxMessage && out.Filters != nil {
 		out.Filters = nil
 		out.Partial = true

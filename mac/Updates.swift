@@ -116,6 +116,8 @@ final class UpdateController: NSObject {
     private let defaults = UserDefaults.standard
     private var automatic: Bool { !defaults.bool(forKey:disabled) }
     private var timer: Timer?
+    private var syncTimer: Timer?
+    private var syncWorker: Process?
     private var busy = false
     private var stopped = false
     private var status = "No update check yet"
@@ -127,14 +129,40 @@ final class UpdateController: NSObject {
     func launch() {
         guard UpdateClient.local != nil else {return}
         schedule()
+        syncTimer?.invalidate()
+        syncTimer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats:true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncIfConfigured() }
+        }
+        syncTimer?.tolerance = 60
+        syncIfConfigured()
         // Local only, even with automatic updates off. Restore previously
         // verified filters before waiting on a potentially slow network check.
         check(.status)
     }
     func stop() {
         stopped = true
+        syncTimer?.invalidate()
+        syncTimer = nil
+        if let syncWorker, syncWorker.isRunning { syncWorker.terminate() }
+        syncWorker = nil
         timer?.invalidate()
         timer = nil
+    }
+    // Sync is separately opt-in. Never pass settings, keys or filenames on
+    // the command line. The bundled resolver reads its own user configuration.
+    private func syncIfConfigured() {
+        guard !stopped, geteuid() != 0, syncWorker?.isRunning != true,
+              let client = UpdateClient.local else { return }
+        let config = LocalPolicy.local.folder.appendingPathComponent("sync-config.json")
+        guard let meta = try? config.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey]),
+              meta.isRegularFile == true, meta.isSymbolicLink != true else { return }
+        let process = Process()
+        process.executableURL = client.worker
+        process.arguments = ["--sync-now"]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do { try process.run(); syncWorker = process } catch { syncWorker = nil }
     }
     private func schedule() {
         timer?.invalidate()

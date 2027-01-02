@@ -171,8 +171,9 @@ final class CoverCoordinator {
         let owned = all.filter { $0.layer == 0 && $0.pid == app.processIdentifier && $0.rect.width >= 48 && $0.rect.height >= 48 }
         var live = Set<UUID>()
         for rule in rules where rule.enabled && rule.bundle == app.bundleIdentifier && rule.version == version {
-            guard let target = Self.resolve(binding: bindings[rule.id], owned: owned, reference: rule.placement.reference),
-                  let area = rule.placement.rect(in: target.rect),
+            guard let target = Self.resolve(binding: bindings[rule.id], owned: owned,
+                                            reference: rule.placement.reference, scope: rule.scope),
+                  let area = rule.placement.safeRect(in: target.rect),
                   TargetWindow.unobstructed(area, window: target, order: all) else { continue }
             bindings[rule.id] = target
             let panel = panels[rule.id] ?? Shield()
@@ -185,12 +186,13 @@ final class CoverCoordinator {
         panels = panels.filter { live.contains($0.key) }
     }
 
-    static func resolve(binding: TargetWindow?, owned: [TargetWindow], reference: CGSize) -> TargetWindow? {
-        if let binding, owned.contains(where: { $0.pid == binding.pid }) {
+    static func resolve(binding: TargetWindow?, owned: [TargetWindow], reference: CGSize,
+                        scope: CoverScope? = nil) -> TargetWindow? {
+        if scope != .matching, let binding, owned.contains(where: { $0.pid == binding.pid }) {
             return owned.first { $0.pid == binding.pid && $0.id == binding.id }
         }
         // No titles or document matching. Ambiguous relaunches remain uncovered.
-        guard owned.count == 1, let candidate = owned.first,
+        guard scope != .session, owned.count == 1 || scope == .matching, let candidate = owned.first,
               abs(candidate.rect.width - reference.width) < 2,
               abs(candidate.rect.height - reference.height) < 2 else { return nil }
         return candidate

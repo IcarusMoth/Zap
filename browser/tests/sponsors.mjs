@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 
-const script = name=>readFileSync(new URL('../src/sponsor-'+name+'.js',import.meta.url),'utf8');
+const media = readFileSync(new URL('../src/media-player.js',import.meta.url),'utf8');
+const script = name=>(name==='player'?media+'\n':'')+
+  readFileSync(new URL('../src/sponsor-'+name+'.js',import.meta.url),'utf8');
 const event = ()=>({handlers:[],addListener(fn){this.handlers.push(fn);},emit(...args){for (const f of this.handlers) f(...args);}});
 const flush = ()=>new Promise(resolve=>setImmediate(resolve));
 const plain = value=>JSON.parse(JSON.stringify(value));
@@ -186,6 +188,12 @@ for(const engine of ['chrome','firefox','safari']){
   assert.deepEqual(await send('both'),[]);
   assert.equal(calls.length,3);
   assert.equal(storage.sponsorSkip,false);
+  const requestExtra=extra=>api.runtime.sendMessage({kind:'sponsorSegments',id,mode:'on',extra});
+  assert.deepEqual(await requestExtra(['intro']),[]);
+  assert.equal(calls.length,3,'optional categories alone never authorize a lookup');
+  await w.sync('on');
+  assert.deepEqual(await requestExtra(['intro','selfpromo','&videoID=bad','preview']),[...paid,[97,120,180]]);
+  assert.equal(calls.at(-1).url,'https://sponsor.ajay.app/api/skipSegments/5882?category=sponsor&category=intro&category=preview&actionType=skip&trimUUIDs=true');
   await w.sync('both');
   assert.deepEqual(await send('both',other),[[0,5,180]]);
   for(const result of [()=>new Response('',{status:404}),()=>new Response('???'),
@@ -407,7 +415,7 @@ async function chapterTest(desktop,title,expected,options={}) {
     requests.push(plain(m));
     return options.rows||[];
   }},storage:{local:{},onChanged:event()}};
-  vm.runInNewContext(script('player'),{chrome:api,document:doc,window:win,
+  vm.runInNewContext(script('player'),{chrome:api,document:doc,window:win,ZapOptions:options.settings,
     location:{href:base+id},URL,HTMLVideoElement:Video,CustomEvent});
   await flush();
   if(options.delayed) {
@@ -416,8 +424,9 @@ async function chapterTest(desktop,title,expected,options={}) {
     doc.fire('yt-page-data-updated');
   }
   assert.equal(video.currentTime,expected,desktop+' / '+title);
-  assert.deepEqual(requests,ready?[{kind:'sponsorSegments',id,mode:desktop}]:[]);
-  if(desktop==='off') assert.equal(reads,0);
+  assert.deepEqual(requests,ready?[{kind:'sponsorSegments',id,mode:desktop,
+    ...(options.extra?{extra:options.extra}:{})}]:[]);
+  if(desktop==='off' && !options.settings) assert.equal(reads,0);
   video.currentTime=12;
   doc.fire('timeupdate',{target:video});
   assert.equal(video.currentTime,12,'rewinding a skipped chapter');
@@ -437,4 +446,18 @@ await chapterTest('on','Sponsor',12,{id:other});
 await chapterTest('on','Sponsor',12,{points:[[0,'Intro'],[10,'Sponsor'],[9,'Next']]});
 await chapterTest('on','Sponsor',12,{points:[[0,'Intro'],[10,'Sponsor'],[130,'End']]});
 await chapterTest('on','Sponsor',12,{points:[[0,'Intro'],[6,'Results'],[10,'Sponsor']]});
+for(const label of ['Publicidad','Patrocinado por Ejemplo','Werbung','Publicité','Patrocínio','提供','광고','广告','Реклама','إعلان']){
+  await chapterTest('on',label,36);
+  await chapterTest('selfpromo',label,12);
+}
+for (const label of ['Eigenwerbung','Autopromoción','Autopromoção']) {
+  await chapterTest('selfpromo',label,36);
+  await chapterTest('on',label,12);
+}
+for (const [key,label] of [['skipIntros','Intro'],['skipRecaps','Recap'],['skipReminders','Like and subscribe'],['skipOutros','Outro']]) {
+  await chapterTest('both',label,12);
+  await chapterTest('off',label,36,{settings:{[key]:true}});
+  await chapterTest('off','Sponsor',12,{settings:{[key]:true}});
+}
+await chapterTest('on','Intro',36,{online:true,settings:{skipIntros:true},extra:['intro']});
 console.log('PASS labeled chapters, late availability, offline operation, category boundaries, false positives, stale data, rewind and overlap');

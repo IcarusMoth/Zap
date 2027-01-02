@@ -1,7 +1,7 @@
 import SafariServices
 import Darwin
 
-// Both operations use fixed local files. The browser cannot supply a hostname,
+// These operations use fixed local files. The browser cannot supply a hostname,
 // path, video identifier, duration or preference value.
 @objc(ZapYouTubeHandler)
 final class ZapYouTubeHandler: NSObject, NSExtensionRequestHandling {
@@ -28,6 +28,22 @@ final class ZapYouTubeHandler: NSObject, NSExtensionRequestHandling {
         case "both\n": return "both"
         default: return "off"
         }
+    }
+
+    static func webPolicy(in folder: String) -> [String:Any]? {
+        let fd=Darwin.open(folder + "browser-web.json", O_RDONLY | O_NOFOLLOW_ANY | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else { return nil }
+        defer { Darwin.close(fd) }
+        guard let size=regularSize(fd), (1...245760).contains(size) else { return nil }
+        var data=Data(count:size)
+        let now=Int64(Date().timeIntervalSince1970)
+        guard data.withUnsafeMutableBytes({ Darwin.read(fd,$0.baseAddress!,size) }) == size,
+              let payload=try? JSONSerialization.jsonObject(with:data) as? [String:Any],
+              let version=payload["version"] as? String, let stamp=Int64(version),
+              (now-864000...now+3600).contains(stamp),
+              let hosts=payload["hosts"] as? [String], hosts.count<=8000,
+              let markers=payload["markers"] as? [String], markers.count<=48 else { return nil }
+        return ["version":version,"hosts":hosts,"markers":markers]
     }
 
     static func playback(in folder: String) -> Int64? {
@@ -64,12 +80,16 @@ final class ZapYouTubeHandler: NSObject, NSExtensionRequestHandling {
               let request = item.userInfo?[SFExtensionMessageKey] as? [String: Any],
               request.count == 2, let version = request["v"] as? NSNumber,
               CFGetTypeID(version) != CFBooleanGetTypeID(), version == 1,
-              let flag = (request["sponsorOnly"] ?? request["playback"]) as? NSNumber,
+              let flag = (request["sponsorOnly"] ?? request["playback"] ?? request["webOnly"]) as? NSNumber,
               CFGetTypeID(flag) == CFBooleanGetTypeID(), flag.boolValue,
               let folder = folder() else { return output }
         if request["sponsorOnly"] != nil {
             let mode = mode(at: folder + "sponsor-mode.txt")
             output.userInfo = [SFExtensionMessageKey: ["ok": true, "sponsorMode": mode]]
+        } else if request["webOnly"] != nil {
+            if let web = webPolicy(in:folder) {
+                output.userInfo = [SFExtensionMessageKey: ["ok":true,"web":web]]
+            }
         } else if let until = playback(in: folder) {
             output.userInfo = [SFExtensionMessageKey: ["ok": true, "playbackUntil": until]]
         }

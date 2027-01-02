@@ -17,7 +17,7 @@ for browser in ("chromium", "firefox"):
         m = json.loads(z.read("manifest.json"))
         assert m["manifest_version"] == 3
         assert m["content_scripts"][0] == {"matches":["http://*/*","https://*/*"],
-            "js":["policy.js","articles.js","content.js"],"run_at":"document_start","all_frames":False}
+            "js":["policy.js","web-protection.js","preferences.js","media-player.js","protection-content.js","articles.js","content.js"],"run_at":"document_start","all_frames":False}
         assert z.read("articles.js") == (base/"src/articles.js").read_bytes()
         for script in ("youtube-response.js", "youtube-player.js", "youtube-registration.js",
                        "sharing.js", "background.js"):

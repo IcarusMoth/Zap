@@ -7,17 +7,20 @@
   const media = 'img[src],img[srcset],iframe[src],video[src],video[poster],audio[src],video source[src],audio source[src],picture source[srcset],script[src]';
   const resourceTags = new Set(['img','iframe','script','video','audio','source']);
   const slots = policy.slotSelector(site);
-  // Start the in-tab reader independently of the browser worker when we
+  // Start the page protections and reader independently of the browser worker when we
   // already know the user's pause and site settings. start() is idempotent.
   if (api.runtime.getManifest?.().background?.service_worker) {
     const key = 'articleOff:' + site;
     api.storage.local.get(['readerPausesV1',key]).then(settings => {
       const paused = settings.readerPausesV1;
-      if (Array.isArray(paused) && !paused.includes(site) && settings[key] !== true)
-        globalThis.ZapArticles?.start();
+      if (Array.isArray(paused) && !paused.includes(site)) {
+        globalThis.ZapStart?.().catch(()=>{});
+        if (settings[key] !== true) globalThis.ZapArticles?.start();
+      }
     }).catch(()=>{});
   }
   api.runtime.sendMessage({kind:'load'}).then(status => {
+    if (status?.ok) globalThis.ZapStart?.().catch(()=>{});
     if (status?.ok && status.articles !== false) globalThis.ZapArticles?.start();
     if (status?.ok && policy.learnableSite(site)) observeSlots();
   }).catch(() => {});
@@ -237,6 +240,19 @@
     const frames = [...document.querySelectorAll('iframe[src]')].filter(el => policy.host(el.src) === host);
     return frames.length === 1 ? frames[0] : null;
   }
+  globalThis.ZapProvider=async element=>{
+    if (!allowed(element)) return;
+    const sources=new Map();
+    collect(element,sources);
+    const list=[...sources.values()];
+    if (!list.length) return notice('No verified ad source. Choose an element rule instead.');
+    const claims=[...new Set(list.map(src=>src.host+src.prefix))].join('\n');
+    if (!confirm('Block these ad sources on '+site+'?\n'+claims)) return;
+    const reply=await api.runtime.sendMessage({kind:'save',selector:null,sources:list});
+    if (reply?.sources?.length) notice('Source saved. Reload to apply.',
+      ()=>api.runtime.sendMessage({kind:'undo',sources:reply.sources}));
+    else notice('No new source saved.');
+  };
   async function zap(element) {
     const response = await api.runtime.sendMessage({kind:'canChoose'});
     if (!response?.ok) {

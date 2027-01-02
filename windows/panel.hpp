@@ -262,7 +262,8 @@ struct Panel {
                 if(!child(h,ink+i,names[i],BS_AUTORADIOBUTTON|(i==0?WS_GROUP|WS_TABSTOP:0))) return false;
             CheckRadioButton(h,ink,ink+2,ink+preview->target.signature.tint);
             if(!child(h,follow,L"Follow resizing from the nearest corner",WS_TABSTOP|WS_GROUP|BS_AUTOCHECKBOX)) return false;
-            CheckDlgButton(h,follow,preview->target.signature.follow?BST_CHECKED:BST_UNCHECKED);
+            CheckDlgButton(h,follow,preview->target.signature.follow==1?BST_CHECKED:BST_UNCHECKED);
+            if(preview->target.signature.follow==matchingWindows) EnableWindow(GetDlgItem(h,follow),FALSE);
             if(!SetTimer(h,sampleTimer,200,nullptr)) return false;
         }
         for(auto &c:choices) {

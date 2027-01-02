@@ -4,6 +4,17 @@
 
 The extension adds browser request and page filtering on macOS and Windows. The browser can filter on its own. Open the matching desktop build once to connect shared learning and network exceptions. Install the extension once in each browser profile where you want these controls. No certificate or screen access is needed.
 
+
+## Protection controls
+
+**Privacy** can reject optional cookies when the page offers an explicit refusal, signal Global Privacy Control, strip common marketing parameters, unwrap recognized redirects and block tracking pixels. Signed threat data blocks a bounded list of independently corroborated domains, including links and downloads served by those hosts. It cannot scan downloaded files or guarantee safe destinations. Optional fingerprinting protection targets known scripts. It cannot prevent every fingerprint.
+
+**Page cleanup** recognizes labeled sponsored items, common popups, recommendations, sticky elements and empty ad slots. Protected forms and ambiguous prompts may remain. On two media failures, compatibility recovery can retry a matching learned media rule on one tab for two minutes. It leaves system filtering active. Reload to apply page settings.
+
+**Playback** includes controls for chapter skips, reminders, end screens, promotions, automatic muting and autoplay. See [playback settings](Sponsors.md). **Activity and diagnostics** shows per-page action counts without retaining browsing activity. Shared rules and settings can be backed up and restored from the desktop.
+
+**Pick an element** starts a 15-second crosshair. Choose **Until reload**, **Always**, **Similar** or **Ad source**. Confirm the proposed matches before saving. Press Escape to cancel. Safari supports local element rules with its toolbar.
+
 ## Install
 
 - **Firefox Developer Edition 144+** — In a development profile already configured to accept local extensions, open [Zap-Firefox.xpi](../dist/Zap-Firefox.xpi) with Firefox Developer Edition or choose **Add-ons and themes → gear → Install Add-on From File…**. Approve the installation and website access. This uses the regular profile installation flow and survives restarts. A standard Firefox release requires [Mozilla signing](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/) for that workflow.
@@ -67,7 +78,7 @@ After installing or updating, reload existing YouTube tabs and any pages that em
 
 The packaged [shared lists](../shared/README.md) supply 13,332 exact hosts, 51,715 third-party domains from the [EasyList advertising list](https://github.com/easylist/easylist/blob/master/easylist/easylist_adservers.txt) and reviewed ad networks including subdomains, and 340 path filters. Domains are grouped into 27,395 delivery rules including one synthetic health probe. These groups overlap. Selected shared service roots, unsupported syntax and direct page blocks are omitted. See the [attribution](dist/chromium/NOTICE.txt). Embedded sponsorships, shared media streams, unfamiliar source names and first-party ads can remain.
 
-Shared rule processing stays on this computer. The optional sponsor lookup sends a video hash prefix to SponsorBlock. The page listener keeps a weak reference to the context-click target and checks it only when you choose **Zap ad**. Automatic detection batches changes to ad slots and reads their resource attributes. It never follows a landing link. The extension stores site exceptions, CSS selectors, learned request rules and disabled source exceptions locally. Network filters use hostnames, resource types, schemes and fixed ad path prefixes. They can identify a site where an ad appeared. No arbitrary URLs, parameters, page text, request history, screenshots or click coordinates are saved. Only the desktop contacts GitHub for signed updates. It keeps personal rules local.
+Shared rules are local unless you enable [private encrypted sync](Sync.md). The optional sponsor lookup sends a video hash prefix to SponsorBlock. The page listener keeps a weak reference to the context-click target and checks it only when you choose **Zap ad**. Automatic detection batches changes to ad slots and reads their resource attributes. It never follows a landing link. The extension stores site exceptions, CSS selectors, learned request rules and disabled source exceptions locally. Network filters use hostnames, resource types, schemes and fixed ad path prefixes. They can identify a site where an ad appeared. No arbitrary URLs, parameters, page text, request history, screenshots or click coordinates are saved. Desktop update downloads are separate from optional encrypted sync.
 
 To bound the cost of untrusted sites, learning processes up to 96 distinct candidates per document, saves up to 96 source rules and 256 selectors per hostname, and reserves space for site exceptions within browser limits. Existing exact static blocks do not require learned copies.
 

@@ -43,8 +43,10 @@ for (const engine of ['chrome','browser','safari']) {
 for (const enabled of [true,false]) {
   const listeners={}, window={addEventListener:(name,f)=>{listeners[name]=f;}};
   window.top=window;
-  let timer, sends=0;
-  vm.runInNewContext(source('playback-session'),{window,location:{origin},chrome:{runtime:{
+  let timer, sends=0, now=0;
+  class HTMLMediaElement {isConnected=true; readyState=1;}
+  const ZapOptions={compatibility:false};
+  vm.runInNewContext(source('playback-session'),{window,HTMLMediaElement,ZapOptions,Date:{now:()=>now},location:{origin},chrome:{runtime:{
     sendMessage:async m=>{assert.equal(JSON.stringify(m),'{"kind":"playerActive"}');sends++;return {ok:enabled};}
   }},setTimeout:(f,ms)=>{timer={f,ms};return timer;},clearTimeout:()=>{timer=null;}});
   await new Promise(r=>setImmediate(r));
@@ -58,5 +60,24 @@ for (const enabled of [true,false]) {
   listeners.pageshow({persisted:true});
   await new Promise(r=>setImmediate(r));
   assert.equal(sends,3);
+  const event={type:'stalled',isTrusted:true,target:new HTMLMediaElement()};
+  listeners.stalled(event);
+  ZapOptions.compatibility=true;
+  listeners.stalled({...event,isTrusted:false});
+  listeners.error({...event,type:'error'});
+  assert.equal(sends,3);
+  listeners.stalled(event);
+  listeners.stalled(event);
+  await new Promise(r=>setImmediate(r));
+  assert.equal(sends,4);
+  assert.equal(!!timer,enabled);
+  now+=30001;
+  event.target.error={code:2};
+  listeners.error({...event,type:'error'});
+  assert.equal(sends,5);
+  now+=30001;
+  listeners.pagehide();
+  listeners.stalled(event);
+  assert.equal(sends,5);
 }
 console.log('PASS playback sender, origin, pause, consent, coalescing, retry, renewal and page exit');

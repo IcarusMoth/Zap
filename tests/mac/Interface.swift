@@ -40,6 +40,9 @@ struct InterfaceChecks {
             menu.delegate?.menuNeedsUpdate?(menu)
             precondition(menu.items.filter { $0.title == "Enable element inspection…" }.count == (shouldOfferAccess ? 1 : 0))
             precondition(menu.items.filter { $0.title == "Arm Zap" }.count == 1)
+            precondition(menu.item(withTitle:"Temporary Zap")?.action == #selector(ZapApp.armTemporary))
+            precondition(menu.item(withTitle:"Protection report…")?.action != nil)
+            precondition(menu.item(withTitle:"Cover backup")?.submenu?.items.count == 2)
             precondition(app.trusted == !shouldOfferAccess)
             let skips = menu.item(withTitle:"YouTube skips")!.submenu!
             precondition(skips.items.map(\.title) == ["Paid sponsorships", "Creator promotions"])

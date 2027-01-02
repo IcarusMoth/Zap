@@ -129,7 +129,7 @@ def compile_rules(hosts, domains, paths, fixed=()):
 def manifest(firefox):
     icons = {str(n): "icons/" + str(n) + ".png" for n in (16, 32, 128)}
     out = {
-        "manifest_version": 3, "version": "0.7.9", "name": "Zap",
+        "manifest_version": 3, "version": "0.8.0", "name": "Zap",
         "description": "Block ad requests, hide ad slots and learn site-specific filters. Right-click an item to Zap it.",
         "icons": icons, "incognito": "not_allowed",
         "permissions": ["declarativeNetRequest", "storage", "scripting", "contextMenus", "activeTab", "nativeMessaging", "alarms"],
@@ -141,14 +141,14 @@ def manifest(firefox):
             "resources": ["quiet.js", "quiet.png"],
             "matches": ["https://*." + site + "/*" for site in streaming.SITES]}],
         "action": {"default_title": "Zap", "default_popup": "popup.html", "default_icon": icons},
-        "content_scripts": [{"matches": MATCHES, "js": ["policy.js", "articles.js", "content.js"],
+        "content_scripts": [{"matches": MATCHES, "js": ["policy.js","web-protection.js","preferences.js","media-player.js","protection-content.js","articles.js", "content.js"],
                              "run_at": "document_start", "all_frames": False},
                             {"matches": ["https://" + prefix + site + "/*" for site in streaming.SITES
                                          for prefix in ("", "www.")], "js": ["playback-session.js"],
                              "run_at": "document_start", "all_frames": False}],
     }
     if firefox:
-        out["background"] = {"scripts": ["policy.js", "youtube-registration.js", "sponsor-background.js", "playback-background.js", "sharing.js", "background.js"]}
+        out["background"] = {"scripts": ["policy.js","web-protection.js","preferences.js","network.js", "youtube-registration.js", "sponsor-background.js", "playback-background.js", "sharing.js", "background.js"]}
         out["browser_specific_settings"] = {"gecko": {
             "id": "companion@zap.desktop", "strict_min_version": "144.0",
             "data_collection_permissions": {"required": ["none"], "optional": ["browsingActivity"]}}}

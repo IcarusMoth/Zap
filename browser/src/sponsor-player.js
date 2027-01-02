@@ -6,7 +6,9 @@
   if (!api?.storage?.local || api.extension?.inIncognitoContext) return;
   const mediaEvents = ['playing','timeupdate'];
   let current, mode = 'off', connected = false, navigating = false, revision = 0;
-  let lastURL, lastID;
+  let lastURL, lastID, extra = [];
+  const extras = ()=>globalThis.ZapMedia?.optionsFor(globalThis.ZapOptions) || [];
+  const enabled = ()=>mode!=='off' || !!extra.length;
 
   function videoID() {
     const href = location.href;
@@ -31,19 +33,6 @@
     return !owner || owner.getAttribute('video-id') === id;
   }
 
-  // Accept a chapter whose label identifies a break, never a keyword from a
-  // discussion, comment, transcript or recommendation. Treat ambiguous "promo"
-  // alone as unknown. Do not send labels or timestamps to the background.
-  function labelKind(title) {
-    const label = title.normalize('NFKC').toLowerCase().replace(/[’‘]/g,"'")
-      .replace(/^[^a-z0-9]+/,'').replace(/[\s.!\])]+$/,'').replace(/\s+/g,' ');
-    const topic = label.split(/\s+[-–—|•]\s+|[:(\[]/)[0].trim();
-    if (/^(?:self[- ]?promo(?:tion)?|(?:my|our|channel) (?:merch(?:andise)?|products?|store|shop|course|patreon|newsletter|book|membership)(?: (?:plug|promo|launch|drop))?|merch (?:drop|plug|promo)|channel (?:plug|promotion))$/.test(topic)) return 'selfpromo';
-    if (/^(?:(?:a |our |today's |this video's )?(?:sponsor|sponsorship|ad|advert|advertisement|commercial)(?: (?:break|read|spot|segment|message|time))?|paid (?:promotion|partnership|sponsorship|ad)|sponsored (?:segment|message|break|spot)|(?:a )?(?:word|message) from (?:our |the )?sponsor|thanks to (?:our |the )?sponsor)$/.test(topic) ||
-        /^(?:(?:this video is |video )?sponsored by |paid partnership with |(?:a )?word from our sponsor |thanks to (?:our |today's )?sponsor )[a-z0-9]/.test(label)) return 'on';
-    return '';
-  }
-
   function chapterRows(id,duration) {
     if (typeof CustomEvent !== 'function' || typeof document.dispatchEvent !== 'function') return [];
     let chapters;
@@ -59,18 +48,21 @@
     finally { document.removeEventListener('zap-chapter-list',read); }
     if (!chapters || chapters.length < 3 || chapters.length > 200) return [];
     const rows = [];
-    let last = -1, selected = false;
+    let last = -1, selected = false, kind = '';
     for (const point of chapters) {
       if (!Array.isArray(point) || point.length !== 2) return [];
       const [start,title] = point;
       if (!Number.isFinite(start) || start <= last || start < 0 || start >= duration ||
           typeof title !== 'string' || !title.trim() || title.length > 160) return [];
       if (selected) rows.push([last,start,duration]);
-      const kind = labelKind(title);
-      selected = !!kind && (mode === 'both' || kind === mode);
+      kind = globalThis.ZapMedia?.labelKind(title) || '';
+      selected = kind==='on' || kind==='selfpromo' ? mode==='both' || kind===mode : extra.includes(kind);
       last = start;
     }
-    // A final chapter with no following boundary is deliberately left alone.
+    // Only a brief, explicitly labeled outro can use the end of the recording
+    // as its own boundary. A final sponsor chapter still has no reliable end.
+    if (selected && kind==='outro' && duration-last<=Math.min(180,duration*.25))
+      rows.push([last,duration,duration]);
     return rows;
   }
   function rebuild(video,state) {
@@ -91,7 +83,7 @@
       if (time < span.start || time >= span.end) continue;
       // Recheck the desktop before a later seek. Turning a category off
       // must take effect even before the next scheduled browser sync.
-      if (Date.now() - state.checked > 3000) {
+      if (mode!=='off' && Date.now() - state.checked > 3000) {
         if (state.pending) return;
         state.pending = true;
         api.runtime.sendMessage({kind:'sponsorStatus'}).then(status=>{
@@ -110,7 +102,11 @@
       state.segments = state.segments.filter(s=>s !== span);
       if (Math.abs(video.duration - span.duration) > 1 || span.end > video.duration) return;
       state.used.push(span);
-      try { video.currentTime = span.end; } catch {}
+      try {
+        video.currentTime = span.end;
+        globalThis.ZapMedia?.undo(video,time,()=>current===state && !navigating && videoID()===state.id &&
+          !video.closest('.ad-showing,.ad-interrupting,.ytp-live,.ytp-live-dvr'));
+      } catch {}
       break;
     }
   }
@@ -136,7 +132,7 @@
     return total >= duration/2 || ordered.some(s=>s.end-s.start>600) ? [] : ordered;
   }
   function play(video) {
-    if (mode === 'off' || navigating) return;
+    if (!enabled() || navigating) return;
     const id = videoID();
     if (!id || (id === current?.id && current.segments?.length === 0)) return;
     if (!eligible(video,id)) return;
@@ -147,7 +143,9 @@
     const state = current = {id,checked:Date.now(),chapters:[],community:[],used:[]};
     chapters(video,state);
     if (!connected) return;
-    api.runtime.sendMessage({kind:'sponsorSegments',id,mode}).then(rows=>{
+    const request={kind:'sponsorSegments',id,mode};
+    if (extra.length) request.extra=extra;
+    api.runtime.sendMessage(request).then(rows=>{
       if (mode === 'off' || current !== state || id !== videoID()) return;
       state.community = Array.isArray(rows) ? rows : [];
       rebuild(video,state);
@@ -171,17 +169,19 @@
     const value = status?.desktop ?? status?.mode;
     const next = ['on','selfpromo','both'].includes(value) ? value : 'off';
     const ready = next !== 'off' && status?.mode === next;
-    if (mode === next && connected === ready) return;
+    const selected = suspended ? [] : extras();
+    if (mode === next && connected === ready && selected.join()===extra.join()) return;
+    extra = selected;
     connected = ready;
     mode = next;
     current = null;
     lastURL = lastID = null;
-    const method = mode !== 'off' ? 'addEventListener' : 'removeEventListener';
+    const method = enabled() ? 'addEventListener' : 'removeEventListener';
     for (const name of mediaEvents) document[method](name,media,true);
     document[method]('yt-navigate-start',start);
     document[method]('yt-page-data-updated',chapterUpdate);
     document[method]('yt-player-updated',chapterUpdate);
-    if (mode !== 'off') finish();
+    if (enabled()) finish();
   }
   async function refresh() {
     const version = ++revision;
@@ -189,7 +189,7 @@
       const status = await api.runtime.sendMessage({kind:'sponsorStatus'});
       if (revision !== version) return;
       configure(status);
-      if (mode !== 'off') {finish(); chapterUpdate();}
+      if (enabled()) {finish(); chapterUpdate();}
     } catch { if (revision === version) configure(null); }
   }
   let suspended = false;
@@ -202,7 +202,19 @@
     else { current = null; navigating = false; }
   }
   document.addEventListener('yt-navigate-finish',navigated);
+  document.addEventListener('zap-options-ready',()=>{
+    if (!suspended && extras().join()!==extra.join()) refresh();
+  });
   window.addEventListener('pagehide',()=>{ suspended = true; revision++; configure(null); });
   window.addEventListener('pageshow',event=>{ if (event.persisted) { suspended = false; refresh(); } });
-  refresh();
+  // Only top-level tabs receive the general content bootstrap. A registered
+  // embedded player needs its own local options, after YouTube site policy.
+  if (window.top && window.top!==window && globalThis.ZapMedia && !globalThis.ZapOptions) {
+    api.storage.local.get('zapOptions').then(({zapOptions})=>{
+      if (suspended || globalThis.ZapOptions) return;
+      globalThis.ZapOptions={skipIntros:true,skipOutros:true,skipRecaps:true,skipReminders:true,
+        hideEndScreens:true,hidePromos:true,muteCommercials:true,...zapOptions};
+      globalThis.ZapMedia.start(globalThis.ZapOptions);
+    }).catch(()=>{}).finally(()=>{if (!suspended) refresh();});
+  } else refresh();
 })();

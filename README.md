@@ -1,8 +1,8 @@
-# Zap 0.7.9
+# Zap 0.8.0
 
 Zap blocks ad requests in desktop apps and browsers. It includes Live DNS, manual element selection, browser filtering and optional YouTube sponsorship skipping.
 
-[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.9/Zap-0.7.9-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.7.9/Zap-0.7.9-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
+[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.8.0/Zap-0.8.0-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.8.0/Zap-0.8.0-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
 
 Both installers include the desktop app and add-ons for Chrome, Edge and Firefox Developer Edition. The Mac package also includes Zap for Safari. Neither installer has a commercial platform signature. The Mac desktop app uses a dedicated self-signed Zap certificate. It has no Apple notarization. Enable protection and grant browser permissions after installation.
 
@@ -25,9 +25,17 @@ Install 0.7.0 or later once. Earlier versions cannot fetch updates. Use **Update
 
 - **Filters** refresh daily on GitHub. Zap verifies the signature, checks the archive and updates the running resolver without restarting it. Chrome, Edge and Firefox Developer Edition sync hostname changes. Safari receives additional exact hosts. Changes to existing administrator-approved hosts-file entries still require approval.
 - **App updates** install automatically on supported per-user installations when Zap can exit safely. Portable Windows copies offer an installer. The first Mac upgrade from 0.7.2 or earlier can require one more Live DNS approval and Accessibility grant. Later releases reuse the same app identity and compatible helper. Browser permission prompts still apply. Reload unpacked extensions and approve updated Firefox add-ons as needed.
-- **Privacy** — GitHub receives ordinary HTTPS requests for public release files, including the connecting IP address. Zap sends no browsing history, detected hosts, user rules, account name or installation ID to GitHub. Daily filter refreshes use public upstream lists.
+- **Privacy** — GitHub receives ordinary HTTPS requests for public release files, including the connecting IP address. Public updates send no browsing history, detected hosts, user rules, account name or installation ID to GitHub. Optional [encrypted sync](browser/Sync.md) uses a separate private repository. Daily filter refreshes use public upstream lists.
 
 See [update verification and release instructions](tools/updates/README.md).
+
+## Browser and desktop controls
+
+Open the toolbar to change **Privacy**, **Page cleanup** or **Playback**. Changes to page behavior take effect on reload. **Activity and diagnostics** shows actions on this page, version information and backup controls. [Browser settings](browser/README.md) describes coverage and limits.
+
+The **Pick an element** control lets you hide one item until reload, save a selector or preview similar items. In Chrome, Edge and Firefox Developer Edition you can also select an ad source. Escape cancels. On the desktop, use a temporary cover, pause covers for an app, control future picker learning and back up saved covers. Matching another window is optional. System DNS decisions remain shared across apps.
+
+The daily [browser data feed](tools/updates/README.md) supplies a limited set of corroborated malicious domains and article detection hints. A damaged filter archive can fall back to the last verified pack. The [compatibility workflow](.github/workflows/compatibility.yml) tests browser behavior daily with fixtures and public samples. It cannot test personal accounts or every live page.
 
 ## Article popups
 
@@ -74,7 +82,7 @@ Desktop builds are locally signed on the Mac and unsigned on Windows. No subscri
 | Live DNS | Checks 49,476 listed suffixes, additional ad networks and ad-delivery labels. Follows CNAME and HTTPS/SVCB aliases in replies. Stores newly classified ad names locally. | Learned names survive restart. Live filtering runs during an enabled session. |
 | Desktop Zap | An explicit right-click can expose a recognized ad hostname. Zap automatically submits an eligible name to the running Mac DNS worker or requests OS approval for an exact persistent host block. Generic destinations and provider names alone do not justify a global block. | Mac hosts-file additions appear in **Review hosts**. Windows has **Learned hosts**. |
 | Chrome, Edge, Firefox | Sources within recognized ad units can create site-specific rules. **Zap ad** immediately saves a suitable selector and qualifying network rules. | Shared locally between connected profiles. Use Undo or the extension's site controls. |
-| Safari | 65,410 static WebKit rules plus shared exact host blocks and exceptions. | While the content blocker is enabled. No interactive Zap. |
+| Safari | 65,410 static WebKit rules plus shared exact host blocks and exceptions. | The toolbar also supports local element rules on permitted pages. |
 | YouTube in Chrome, Edge, Firefox and Safari | Zap filters player ad instructions, suppresses marked ad playback and clicks an available Skip button. | Reload existing tabs. Safari needs the separate **Zap for YouTube** switch and website access. See [playback coverage](browser/README.md#youtube-playback). |
 | Window covers | Visual fallback for fixed promotions. These can hide other content in the same region after navigation. | Saved per app and window geometry, independent of network protection. |
 

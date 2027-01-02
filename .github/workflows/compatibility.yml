@@ -1,0 +1,49 @@
+name: Browser compatibility
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: zap-browser-compatibility
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'IcarusMoth/Zap' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Check out the public revision without credentials
+        run: |
+          set -euo pipefail
+          case "${#GITHUB_SHA}" in
+            64) git init -q --object-format=sha256 ;;
+            40) git init -q --object-format=sha1 ;;
+            *) exit 1 ;;
+          esac
+          git fetch -q --depth=1 --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install locked Node and Playwright dependencies
+        run: |
+          set -euo pipefail
+          tools="$GITHUB_WORKSPACE/browser/tests/compatibility"
+          npm ci --prefix "$tools" --ignore-scripts --no-audit --no-fund --include=optional
+          export NODE_PATH="$tools/node_modules"
+          export PATH="$NODE_PATH/node-linux-x64/bin:$PATH"
+          test -x "$NODE_PATH/node-linux-x64/bin/node"
+          test "$(node --version)" = "v$(node -p "require('$tools/package.json').optionalDependencies['node-linux-x64']")"
+          node "$NODE_PATH/playwright/cli.js" install --with-deps --no-shell chromium
+          echo "$NODE_PATH/node-linux-x64/bin" >> "$GITHUB_PATH"
+          echo "NODE_PATH=$NODE_PATH" >> "$GITHUB_ENV"
+      - name: Build the extension from the pinned filters
+        id: package
+        run: python3 -B browser/build.py
+      - name: Run offline regression suites
+        run: bash browser/tests/compatibility/offline.sh
+      - name: Compare public homepages in an offline browser
+        if: "!cancelled() && steps.package.outcome == 'success'"
+        run: |
+          set -euo pipefail
+          node browser/tests/compatibility/public-smoke.cjs --public | tee -a "$GITHUB_STEP_SUMMARY"

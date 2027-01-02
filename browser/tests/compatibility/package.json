@@ -1,0 +1,11 @@
+{
+  "name": "zap-compatibility-tests",
+  "private": true,
+  "description": "Pinned tools for scheduled Ubuntu x64 browser checks",
+  "optionalDependencies": {
+    "node-linux-x64": "26.14.0"
+  },
+  "dependencies": {
+    "playwright": "1.62.1"
+  }
+}

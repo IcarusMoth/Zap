@@ -46,6 +46,15 @@ inline Box anchor(Box b,int width,int height,int newWidth,int newHeight) {
     return b;
 }
 
+inline Box safeAnchor(Box b,int w,int h,int newW,int newH) {
+    if(!validCover(b,w,h) || newW<8 || newW>100000 || newH<8 || newH>100000 ||
+       newW*3<w*2 || newW*2>w*3 || newH*3<h*2 || newH*2>h*3) return {};
+    auto result=anchor(b,w,h,newW,newH);
+    if((result.x*2+result.w>newW)!=(b.x*2+b.w>w) ||
+       (result.y*2+result.h>newH)!=(b.y*2+b.h>h) || !validCover(result,newW,newH)) return {};
+    return result;
+}
+
 inline bool overlaps(Box a, Box b) {
     return a.x < b.x+b.w && b.x < a.x+a.w && a.y < b.y+b.h && b.y < a.y+a.h;
 }

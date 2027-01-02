@@ -811,7 +811,7 @@ func run() (err error) {
 	}
 }
 func main() {
-	if runUpdates() || runNative() {
+	if runCloud() || runUpdates() || runNative() {
 		return
 	}
 	if run() != nil {

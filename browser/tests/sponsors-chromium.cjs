@@ -5,7 +5,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const assert = require('node:assert/strict');
-const extension = path.resolve(__dirname,'../dist/chromium');
+const extension = path.resolve(process.argv[2] || path.resolve(__dirname,'../dist/chromium'));
 const profile = fs.mkdtempSync(path.join(os.tmpdir(),'zap-sponsor-'));
 const videoID = 'zap-test-00';
 
@@ -95,9 +95,12 @@ function silentWAV(seconds) {
     await page.waitForFunction(()=>document.querySelector('video').currentTime>=12,null,{timeout:3500});
     const calls = await worker.evaluate(()=>lookups);
     assert.equal(calls.length,1);
-    assert.equal(calls[0].url,'https://sponsor.ajay.app/api/skipSegments/5882?category=sponsor&actionType=skip&trimUUIDs=true');
+    assert.equal(calls[0].url,'https://sponsor.ajay.app/api/skipSegments/5882?category=sponsor&category=intro&category=outro&category=preview&category=interaction&actionType=skip&trimUUIDs=true');
     assert.equal(calls[0].credentials,'omit');
     assert.equal(calls[0].referrerPolicy,'no-referrer');
+    await page.locator('[data-zap-undo-skip]').click();
+    await page.waitForFunction(()=>document.querySelector('video').currentTime<10);
+    assert.equal(await page.locator('[data-zap-undo-skip]').count(),0);
     await popup.bringToFront();
     await popup.reload();
     await status('paidStatus','On');

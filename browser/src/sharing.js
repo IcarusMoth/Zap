@@ -203,11 +203,13 @@ globalThis.ZapSharing = (() => {
       const filters = validFilters(previous?.filters,policy) ? previous.filters : null;
       const request={v:1,edits};
       if (filters) request.filterVersion=filters.version;
+      if (stored.webFeed?.version) request.webVersion=stored.webFeed.version;
       let data;
       try {
         data = await api.runtime.sendNativeMessage(hostName,request);
         if (!data?.ok) throw Error('Bridge');
       } catch {
+        await globalThis.ZapNetwork?.apply();
         await globalThis.ZapSponsors?.refresh({ok:false});
         status='Sync unavailable · Open Zap';
         // Expire previously applied temporary exceptions even if the desktop
@@ -229,6 +231,10 @@ globalThis.ZapSharing = (() => {
         data={...data,filters};
       } else if (data.filters!=null && !validFilters(data.filters,policy)) {
         throw Error('Invalid filter data');
+      }
+      if (globalThis.ZapNetwork) {
+        await ZapNetwork.apply(data);
+        if (data.web) {const {web,...snapshot}=data; data=snapshot;}
       }
       await globalThis.ZapSponsors?.refresh(data);
       status = await apply(data,stored,rules) ? 'Some rules exceed browser limits' : 'Shared rules synced';

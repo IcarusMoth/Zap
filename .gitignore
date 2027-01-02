@@ -70,3 +70,16 @@ xcuserdata/
 *.xcarchive/
 .gradle/
 local.properties
+
+# Device-only settings, browser backups and encrypted sync
+sync-key.bin
+sync-config.json
+sync-last.json
+sync-ok
+vault.zap
+browser-rules.json
+browser-preferences.json
+browser-backup.json
+browser-before-*.json
+browser-web.json
+Zap-web-input.json

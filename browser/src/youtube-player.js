@@ -36,7 +36,7 @@
 
   function hide(video, adOnly) {
     const {style} = video;
-    let ownsMute = !video.muted;
+    let ownsMute = !video.muted && globalThis.ZapOptions?.muteCommercials!==false;
     const speed = video.playbackRate;
     let sped = false;
     if (adOnly && speed === 1) {

@@ -37,7 +37,7 @@ def plist(bundle):
 binaries = {route:'routing', worker:'resolver'}
 for bundle, suffix in ((desktop,'desktop'), (safari,'safari'), (rules,'safari.rules'), (youtube,'safari.youtube')):
     info = plist(bundle)
-    assert info['CFBundleShortVersionString'] == '0.7.9'
+    assert info['CFBundleShortVersionString'] == '0.8.0'
     assert info['CFBundleIdentifier'] == 'personal.zap.' + suffix
     assert info['LSMinimumSystemVersion'] == '14.8.9'
     subprocess.run(['codesign', '--verify', '--all-architectures', '--deep', '--strict', bundle], check=True)
@@ -55,7 +55,7 @@ for bundle, suffix in ((desktop,'desktop'), (safari,'safari'), (rules,'safari.ru
                                                   stderr=subprocess.DEVNULL)
             expected = {'com.apple.security.app-sandbox': True}
             if bundle in (rules, youtube):
-                read = ['safari-rules.json'] if bundle == rules else ['sponsor-mode.txt', 'playback-enabled.txt']
+                read = ['safari-rules.json'] if bundle == rules else ['sponsor-mode.txt', 'playback-enabled.txt', 'browser-web.json']
                 expected['com.apple.security.temporary-exception.files.home-relative-path.read-only'] = [
                     '/Library/Application Support/Zap/' + leaf for leaf in read]
                 if bundle == youtube:

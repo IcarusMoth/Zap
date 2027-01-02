@@ -251,13 +251,17 @@ struct ZapHome: View {
                                     .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(T.edge))
                                     .frame(width: 29, height: 25).accessibilityLabel(rule.tint.label)
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(rule.app).fontWeight(.medium).lineLimit(1)
+                                    Text(rule.app + (app.hiddenApps.contains(rule.bundle) ? " · Paused" :
+                                        rule.temporary ? " · Temporary" : rule.scope == .matching ? " · Similar" : ""))
+                                        .fontWeight(.medium).lineLimit(1)
                                     Text("\(rule.placement.edge) · \(Int(rule.placement.size.width)) × \(Int(rule.placement.size.height))")
                                         .font(.system(size: 11)).foregroundStyle(T.muted)
                                 }
                                 Spacer()
                                 Toggle("Show cover for " + rule.app, isOn: Binding(get: { rule.enabled },set: { app.toggle(rule.id, $0) }))
                                     .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                                    .disabled(app.hiddenApps.contains(rule.bundle))
+                                CoverAppMenu(app:app, bundle:rule.bundle, name:rule.app)
                                 IconButton(icon: "trash", name: "Remove cover for " + rule.app) { app.remove(rule.id) }
                             }.frame(height: 59)
                             if rule.id != app.rules.last?.id { RuleLine() }
@@ -316,9 +320,12 @@ struct Inspector: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(target.appName).font(.system(size: 17, weight: .semibold)).tracking(-0.3).lineLimit(1)
-                    Text("Inspect element").font(.system(size: 12)).foregroundStyle(T.muted)
+                    Text(app.temporary ? "Temporary Zap" : "Inspect element").font(.system(size: 12)).foregroundStyle(T.muted)
                 }
                 Spacer()
+                if !app.temporary {
+                    CoverAppMenu(app:app, bundle:target.bundleID, name:target.appName)
+                }
                 Button(action: app.endPreview) {
                     Image(systemName: "xmark").accessibilityLabel("Cancel")
                 }.buttonStyle(ControlStyle(.icon)).keyboardShortcut(.cancelAction).help("Cancel (Esc)")
@@ -353,12 +360,17 @@ struct Inspector: View {
                 }
                 Text("Anchored to the \(placement.edge.lowercased()). The cover hides this area even if the content changes.")
                     .font(.system(size: 12)).foregroundStyle(T.muted).fixedSize(horizontal: false, vertical: true)
+                if !app.temporary {
+                    Toggle("Also cover same-size windows in this app", isOn:$app.matchSimilar)
+                        .toggleStyle(.checkbox).font(.system(size:12))
+                        .help("Matches the frontmost window with the same size and app version, without reading its contents.")
+                }
                 RuleLine()
                 HStack {
                     Button(app.filled ? "Show outline" : "Preview cover", action: app.toggleFill)
                         .buttonStyle(ControlStyle(.secondary))
                     Spacer()
-                    Button("Save cover", action: app.saveCover).buttonStyle(ControlStyle(.primary))
+                    Button(app.temporary ? "Cover once" : "Save cover", action: app.saveCover).buttonStyle(ControlStyle(.primary))
                 }
             } else {
                 Text("Drag a rectangle over the item to preview a cover.")
@@ -445,5 +457,28 @@ struct Inspector: View {
             }.padding(.horizontal, 11).frame(height: 36).contentShape(Rectangle())
                 .glass(11, strength: selected ? 0.16 : 0.07)
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct CoverAppMenu: View {
+    @ObservedObject var app: ZapApp
+    let bundle: String
+    let name: String
+    var body: some View {
+        Menu {
+            Text(name)
+            Button(app.hiddenApps.contains(bundle) ? "Resume covers for this app" : "Pause covers for this app") {
+                app.toggleApp(bundle)
+            }
+            Button(app.coverOnly.contains(bundle) ? "Learn hosts from future picks" : "Skip learning on future picks") {
+                app.toggleLearning(bundle)
+            }
+            Text("Host rules apply across all apps.")
+        } label: {
+            Image(systemName:"ellipsis.circle").frame(width:22,height:24)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help("Cover and host learning settings for " + name)
+        .accessibilityLabel("Settings for " + name)
     }
 }

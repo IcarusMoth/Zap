@@ -20,18 +20,20 @@ func localUpdates(dir string) updater {
 }
 func (f *filter) refreshPack(u updater) bool {
 	info, err := os.Lstat(filepath.Join(u.dir, "filters.json"))
+	if err != nil {
+		if f.packTime > 0 {
+			return false
+		}
+		info, err = os.Lstat(filepath.Join(u.dir, "filters-previous.json"))
+	}
 	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
 	if old := f.packStamp; old != nil && os.SameFile(old, info) && info.ModTime().Equal(old.ModTime()) && info.Size() == old.Size() {
 		return false
 	}
-	doc, e := u.read("filters")
+	doc, pack, e := u.availablePack()
 	if e != nil || doc.Published <= f.packTime {
-		return false
-	}
-	pack, e := u.loadPack(doc)
-	if e != nil {
 		return false
 	}
 	idx, e := indexRules(string(pack[2]), string(pack[3]))
@@ -70,14 +72,10 @@ func listDelta(old, new string) ([]string, []string) {
 	return added, removed
 }
 func (u updater) changes(last string) (*browserDelta, *ruleIndex) {
-	doc, e := u.read("filters")
-	if e != nil {
-		return nil, nil
-	}
-	if doc.Version == last {
+	if current, e := u.read("filters"); e == nil && current.Version == last {
 		return &browserDelta{Version: last, Unchanged: true}, nil
 	}
-	pack, e := u.loadPack(doc)
+	doc, pack, e := u.availablePack()
 	if e != nil {
 		return nil, nil
 	}

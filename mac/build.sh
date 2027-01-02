@@ -12,7 +12,7 @@ if [[ "${REBUILD_ICON:-0}" == "1" ]]; then
     .build/icon .build/Zap.iconset
     iconutil -c icns .build/Zap.iconset -o mac/Zap.icns
 fi
-if [[ ! -x .build/dns/ZapDNS || -n "$(find dns -maxdepth 1 -name '*.go' -newer .build/dns/ZapDNS -print -quit 2>/dev/null)" || shared/maximum.txt -nt .build/dns/ZapDNS || shared/suffixes.txt -nt .build/dns/ZapDNS ]]; then dns/build.sh; fi
+if [[ ! -x .build/dns/ZapDNS || -n "$(find dns dns/webpolicy -maxdepth 1 -name '*.go' -newer .build/dns/ZapDNS -print -quit 2>/dev/null)" || shared/maximum.txt -nt .build/dns/ZapDNS || shared/suffixes.txt -nt .build/dns/ZapDNS ]]; then dns/build.sh; fi
 xcrun swiftc -swift-version 5 -module-cache-path .build/mac-cache -target arm64-apple-macos14.0 -O mac/RouteProtocol.swift mac/route/main.swift -o .build/ZapRoute
 cp .build/ZapRoute "$app/Contents/MacOS/ZapRoute"
 codesign --force --options runtime --sign - --identifier personal.zap.routing "$app/Contents/MacOS/ZapRoute"

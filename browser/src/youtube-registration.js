@@ -7,7 +7,7 @@ globalThis.ZapYouTube = (() => {
   const streaming = ['www.paramountplus.com','paramountplus.com','www.cbs.com','cbs.com'];
   const scripts = [
     {id:'zap-yt-response', js:['youtube-response.js'], world:'MAIN', hosts:youtube},
-    {id:'zap-yt-player', js:['youtube-player.js','sponsor-player.js'], world:'ISOLATED', hosts:youtube},
+    {id:'zap-yt-player', js:['media-player.js','youtube-player.js','sponsor-player.js'], world:'ISOLATED', hosts:youtube},
     {id:'zap-streaming', js:['playback.js'], world:'MAIN', hosts:streaming}
   ];
   let pending = Promise.resolve();

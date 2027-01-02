@@ -5,6 +5,31 @@
 
 namespace zap::updates {
 constexpr UINT_PTR scheduleTimer=0x5a43,pollTimer=0x5a44;
+constexpr UINT_PTR syncTimer=0x5a45;
+inline HANDLE syncWorker=nullptr;
+inline void closeSync() {
+    if(syncWorker) CloseHandle(syncWorker);
+    syncWorker=nullptr;
+}
+inline void syncIfConfigured(const wstring &exe) {
+    if(syncWorker && WaitForSingleObject(syncWorker,0)!=WAIT_OBJECT_0) return;
+    closeSync();
+    const auto dir=sharing::directory();
+    if(dir.empty()) return;
+    auto attributes=GetFileAttributesW((dir+L"sync-config.json").c_str());
+    if(attributes==INVALID_FILE_ATTRIBUTES || (attributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))) return;
+    const auto path=exe.substr(0,exe.find_last_of(L'\\')+1)+L"ZapDNS.exe";
+    File worker;
+    if(elevated() || !startup::fixedDrive(exe) || !startup::verifyFile(worker,path,resourceText(9))) return;
+    auto line=L"\""+path+L"\" --sync-now";
+    STARTUPINFOW info{};
+    info.cb=sizeof info;
+    PROCESS_INFORMATION process{};
+    if(CreateProcessW(path.c_str(),line.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&info,&process)) {
+        CloseHandle(process.hThread);
+        syncWorker=process.hProcess;
+    }
+}
 constexpr wchar_t preferences[]=L"Software\\Zap";
 constexpr wchar_t attemptName[]=L"LastAutomaticInstaller";
 enum class Task { autoCheck, check, cached, userInstall, autoInstall };

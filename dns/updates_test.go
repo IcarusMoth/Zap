@@ -95,7 +95,7 @@ func TestSignedUpdates(t *testing.T) {
 		}
 	}
 	installer := []byte("synthetic installer bytes")
-	app := releaseDoc{1, repository, "app", "0.8.0", now, map[string]releaseAsset{}}
+	app := releaseDoc{1, repository, "app", "0.8.1", now, map[string]releaseAsset{}}
 	for _, platform := range []string{"darwin", "windows"} {
 		app.Files[installerName(app.Version, platform)] = assetOf(installer)
 	}
@@ -134,7 +134,7 @@ func TestSignedUpdates(t *testing.T) {
 	if len(r) != 9 || r[0] != "ok" || r[1] != filters.Version || r[2] != app.Version || r[3] != digest(installer) || r[4] != digest(base) || r[8] != fmt.Sprint(now) {
 		t.Fatal(r)
 	}
-	if calls != 4 || u.check("auto") != u.check("status") || calls != 4 {
+	if calls != 5 || u.check("auto") != u.check("status") || calls != 5 {
 		t.Fatal("network throttle or offline status")
 	}
 	idx, err := load("")
@@ -186,6 +186,32 @@ func TestSignedUpdates(t *testing.T) {
 	}
 	if strings.Split(u.check("status"), "\t")[1] != "-" || !idx.blocked(extra) {
 		t.Fatal("tamper response")
+	}
+	// Repair the current pack, advance, then corrupt only the latest archive.
+	web[releases+"download/zap-filters/Zap-filters.zip"] = archive
+	web[releases+"download/zap-filters/Zap-filters.json"] = signedDoc(t, feedKey, filters)
+	if u.refresh("filters") != nil {
+		t.Fatal("could not recover")
+	}
+	newer.Files = filters.Files
+	web[releases+"download/zap-filters/Zap-filters.json"] = signedDoc(t, feedKey, newer)
+	if u.refresh("filters") != nil {
+		t.Fatal("could not advance")
+	}
+	if os.WriteFile(filepath.Join(u.filterDir(newer), "Zap-filters.zip"), []byte("bad"), 0600) != nil {
+		t.Fatal("fixture")
+	}
+	fallback, body, e := u.availablePack()
+	if e != nil || body == nil || fallback.Version != filters.Version {
+		t.Fatal("no fallback")
+	}
+	cold, e := load("")
+	if e != nil || !cold.refreshPack(u) || !cold.blocked(extra) {
+		t.Fatal("cold recovery failed")
+	}
+	web[releases+"download/zap-filters/Zap-filters.json"] = signedDoc(t, feedKey, filters)
+	if u.refresh("filters") == nil {
+		t.Fatal("remote downgrade after fallback")
 	}
 	u.fetch = func(string, int64, io.Writer) error { return noNetwork }
 	if !strings.HasPrefix(u.check("check"), "offline\t") {

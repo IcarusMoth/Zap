@@ -37,8 +37,20 @@ struct Placement: Codable, Equatable {
         return window.contains(box) ? box : nil
     }
 
+    // A large resize often replaces the layout. Hide rather than cover the
+    // wrong region, including when the anchor would cross the midpoint.
+    func safeRect(in window: CGRect) -> CGRect? {
+        guard window.width * 3 >= reference.width * 2, window.width * 2 <= reference.width * 3,
+              window.height * 3 >= reference.height * 2, window.height * 2 <= reference.height * 3,
+              let box = rect(in: window),
+              (box.midX > window.midX) == right, (box.midY > window.midY) == bottom else { return nil }
+        return box
+    }
+
     var edge: String { (bottom ? "Bottom" : "Top") + (right ? " right" : " left") }
 }
+
+enum CoverScope: String, Codable { case session, matching }
 
 struct CoverRule: Identifiable, Codable, Equatable {
     var id = UUID()
@@ -48,6 +60,13 @@ struct CoverRule: Identifiable, Codable, Equatable {
     let placement: Placement
     var tint: CoverTint
     var enabled = true
+    // nil preserves existing single-window covers.
+    var scope: CoverScope?
+    var temporary: Bool { scope == .session }
+    func sameSlot(_ other: Self) -> Bool {
+        !temporary && bundle == other.bundle && version == other.version &&
+            placement == other.placement && scope == other.scope
+    }
     var summary: String {
         "\(app) · \(placement.edge) · \(Int(placement.size.width)) × \(Int(placement.size.height))"
     }
@@ -55,6 +74,19 @@ struct CoverRule: Identifiable, Codable, Equatable {
 
 struct RuleStore {
     let url: URL
+
+    var backup: RuleStore {
+        RuleStore(url: url.deletingLastPathComponent().appendingPathComponent("covers-backup-v1.json"))
+    }
+
+    func missing(from items: [CoverRule]) throws -> [CoverRule] {
+        let saved = try read()
+        var all = items
+        for item in saved where !all.contains(where: { $0.id == item.id || $0.sameSlot(item) }) {
+            all.append(item)
+        }
+        return Array(all.dropFirst(items.count))
+    }
 
     static var local: RuleStore {
         let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -64,11 +96,14 @@ struct RuleStore {
 
     func read() throws -> [CoverRule] {
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+        guard info.isRegularFile == true, info.isSymbolicLink != true,
+              let size = info.fileSize, size <= 4 * 1024 * 1024 else { throw CocoaError(.fileReadCorruptFile) }
         let items = try JSONDecoder().decode([CoverRule].self, from: Data(contentsOf: url))
-        guard Set(items.map(\.id)).count == items.count, items.allSatisfy({ rule in
+        guard items.count <= 1024, Set(items.map(\.id)).count == items.count, items.allSatisfy({ rule in
             let p = rule.placement
             let s = p.reference
-            return s.width <= 100_000 && s.height <= 100_000 && !rule.bundle.isEmpty &&
+            return !rule.temporary && s.width <= 100_000 && s.height <= 100_000 && !rule.bundle.isEmpty &&
                 !rule.app.isEmpty && !rule.version.isEmpty && p.rect(in: CGRect(origin: .zero, size: s)) != nil
         }) else { throw CocoaError(.fileReadCorruptFile) }
         return items
@@ -80,6 +115,9 @@ struct RuleStore {
                                                attributes: [.posixPermissions: 0o700])
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-        try encoder.encode(items).write(to: url, options: .atomic)
+        let durable = items.filter { !$0.temporary }
+        let data = try encoder.encode(durable)
+        guard durable.count <= 1024, data.count <= 4 * 1024 * 1024 else { throw CocoaError(.fileWriteOutOfSpace) }
+        try data.write(to: url, options: .atomic)
     }
 }

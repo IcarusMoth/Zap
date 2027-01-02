@@ -7,16 +7,16 @@
   const dialogs = 'dialog[open],[role="dialog"],[aria-modal="true"],[popover]';
   const hints = ['paywall','pay-wall','subscribe','subscription','metered','regwall','reader-revenue','gateway','overlay','popup','modal','membership-wall','poool','pelcro','zephr','piano-offer','access-wall','reader-offer','conversion-wall'];
   const subscribeLink = 'a[href*="/subscribe" i],a[href*="/subscription" i],a[href*="//subscribe." i]';
-  const candidates = dialogs + ',' + subscribeLink + ',[data-paywall],[data-subscription-wall],iframe[title*="subscr" i],iframe[title*="paywall" i],' +
+  let candidates = dialogs + ',' + subscribeLink + ',[data-paywall],[data-subscription-wall],iframe[title*="subscr" i],iframe[title*="paywall" i],' +
     hints.flatMap(h => ['id','class','data-testid','data-component'].map(k => '['+k+'*="'+h+'" i]')).join(',');
   const shade = '.modal-backdrop,.tp-backdrop,.modal-overlay,.overlay-backdrop,[data-backdrop],[class*="backdrop" i],[id*="backdrop" i],[class*="scrim" i]';
   const guard = 'form,input:not([type="hidden"]):not([type="radio"]),select,textarea,[contenteditable]:not([contenteditable="false"]),[role="alertdialog"],[autocomplete^="cc-"],[data-checkout]';
   const protectedName = /cookie|consent|privacy|checkout|billing|account|login|log-in|sign-in|signin|payment|password|newsletter|comment|captcha|preferences|onetrust|didomi|manage[-_ ]?subscr/i;
   const protectedText = /\b(?:accept all|reject all|cookies?|consent|privacy choices|sign in with|enter your (?:email|password)|complete (?:your )?(?:purchase|order|subscription)|cancel (?:your )?subscription|newsletter|payment method|manage subscription)\b/i;
-  const strong = /pay[-_ ]?wall|(?:subscription|subscribe|meter(?:ed)?)[-_ ]?(?:wall|modal|overlay|gateway|gate|popup|drawer)|(?:membership|conversion|access)[-_ ]?wall|reader[-_ ]?(?:revenue|offer)|gateway[-_ ]?(?:content|container|modal)/i;
+  let strong = /pay[-_ ]?wall|(?:subscription|subscribe|meter(?:ed)?)[-_ ]?(?:wall|modal|overlay|gateway|gate|popup|drawer)|(?:membership|conversion|access)[-_ ]?wall|reader[-_ ]?(?:revenue|offer)|gateway[-_ ]?(?:content|container|modal)/i;
   const offer = /\b(?:subscri(?:be|ption)|subscribers? only|free article(?:s)? (?:remaining|limit)|reached (?:your|the) (?:monthly |free )?(?:article |reading )?limit|unlock (?:this|the) (?:article|story)|unlimited (?:digital )?access|suscr[ií]bete|suscripci[oó]n|abonnez[- ]vous|abonnement|abonnieren|assine para|assinar para|abbonati|abonneer)\b/i;
   const reading = /(?:continue|keep|finish|start) reading|(?:read|access|unlock) (?:the rest of )?(?:the |this |more |full )?(?:full )?(?:article|story|report|post)|article limit|free articles?|unlimited (?:digital |online )?access|subscribe (?:today|now|to read)|subscriber[s -]+only|suscr[ií]bete|seguir leyendo|continuer (?:à|la) li|abonnez[- ]vous|weiterlesen|abonnieren|assine para|assinar para|abbonati|abonneer/i;
-  const hint = /pay[-_]?wall|subscri|metered|regwall|revenue|modal|dialog|gateway|overlay|popup|backdrop|scrim|(?:membership|conversion|access)-wall|reader-offer|piano-offer|poool|pelcro|zephr/i;
+  let hint = /pay[-_]?wall|subscri|metered|regwall|revenue|modal|dialog|gateway|overlay|popup|backdrop|scrim|(?:membership|conversion|access)-wall|reader-offer|piano-offer|poool|pelcro|zephr/i;
   const lock = /^(hidden|clip)$/;
   const wallLabel = /pay[-_ ]?wall|(?:subscription|subscribe|meter(?:ed)?)[-_ ]?(?:wall|gate)|(?:membership|conversion|access)[-_ ]?wall/i;
   const barrier = /(?:subscribe|subscription required|subscribers? only|article limit|unlock)\b.{0,65}\b(?:read|reading|access|continue|article|story)|(?:continue|keep|finish) reading.{0,65}\bsubscri|(?:only|exclusively) (?:available )?(?:to|for) subscribers/i;
@@ -704,6 +704,19 @@
     window.addEventListener('popstate',initial);
     initial();
   }
-  globalThis.ZapArticles = Object.freeze({start,available:()=>!!controls?.available(),
+  // The signed daily feed can add short name hints only. Never accept CSS,
+  // code, HTML or URLs. Existing checkout and account guards still apply.
+  let configured=false;
+  function configure(markers) {
+    if (configured || !Array.isArray(markers) || !markers.length || markers.length>48 ||
+        !markers.every(m=>typeof m==='string' && /^[a-z0-9-]{6,64}$/.test(m))) return;
+    configured=true;
+    const extra=markers.filter(m=>!hints.includes(m));
+    if (!extra.length) return;
+    candidates+=','+extra.flatMap(h=>['id','class','data-testid','data-component'].map(k=>'['+k+'*="'+h+'" i]')).join(',');
+    strong=new RegExp(strong.source+'|'+extra.join('|'),'i');
+    hint=new RegExp(hint.source+'|'+extra.join('|'),'i');
+  }
+  globalThis.ZapArticles = Object.freeze({configure,start,available:()=>!!controls?.available(),
     openReader:()=>!!controls?.openReader()});
 })();

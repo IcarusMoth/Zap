@@ -96,13 +96,18 @@
     }
     return intervals;
   }
-  async function lookup(id, sender, requested) {
+  const additional = ['intro','outro','preview','interaction'];
+  async function lookup(id, sender, requested, extra) {
     if (sender.id !== api.runtime.id || !sender.tab || sender.tab.incognito ||
         !/^https:\/\/(?:(?:(?:www|m|music)\.)?youtube\.com|(?:www\.)?youtube-nocookie\.com)\//.test(sender.url) ||
         typeof id !== 'string' || !/^[\w-]{11}$/.test(id)) return [];
     const {mode} = await refresh();
-    const selected = categories.get(mode);
-    if (!selected || mode !== requested) return [];
+    const base = categories.get(mode);
+    if (!base || mode !== requested) return [];
+    // Additional chapter categories can only accompany a previously approved
+    // lookup. Never use caller strings to construct a request.
+    const selected = Array.isArray(extra) && extra.length<=additional.length ?
+      base.concat(additional.filter(kind=>extra.includes(kind))) : base;
     const version = epoch;
     const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(id)));
     const prefix = ((hash[0]<<8) | hash[1]).toString(16).padStart(4,'0');
@@ -132,7 +137,7 @@
       return true;
     }
     if (m?.kind !== 'sponsorSegments') return false;
-    lookup(m.id,sender,m.mode).then(answer,()=>answer([]));
+    lookup(m.id,sender,m.mode,m.extra).then(answer,()=>answer([]));
     return true;
   });
 })();

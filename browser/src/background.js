@@ -1,5 +1,5 @@
 'use strict';
-if (typeof importScripts === 'function') importScripts('policy.js','youtube-registration.js','sponsor-background.js','playback-background.js','sharing.js');
+if (typeof importScripts === 'function') importScripts('policy.js','web-protection.js','preferences.js','network.js','youtube-registration.js','sponsor-background.js','playback-background.js','sharing.js');
 const api = globalThis.browser || globalThis.chrome;
 const policy = globalThis.ZapPolicy;
 const dnr = api.declarativeNetRequest;
@@ -81,7 +81,7 @@ async function change(removeRuleIds, addRules) {
 async function fixes(site) {
   const k = key(site);
   const result = (await api.storage.local.get(k))[k];
-  return Array.isArray(result) ? result.filter(policy.validSelector).slice(0, 256) : [];
+  return Array.isArray(result) ? [...new Set(result.filter(policy.validSelector))].slice(0, 256) : [];
 }
 async function ignored(site) {
   const k = skipKey(site);
@@ -245,6 +245,12 @@ async function dispatch(m, sender) {
   if (sender.id !== api.runtime.id || !m) throw new Error('Invalid sender');
   const popup = sender.url === api.runtime.getURL('popup.html');
   if (popup) {
+    if (m.kind==='preference') return ZapNetwork.change(m.key,m.value);
+    if (m.kind==='backup') {
+      const saved=await ZapNetwork.backup(m.value);
+      if (sharing && m.value==='restore') await sharing.check(updatePlayerScripts);
+      return saved;
+    }
     const site = m.site;
     if (!policy.validHost(site)) throw new Error('Invalid site');
     if (m.kind === 'pause') await setPause(site, m.value);
@@ -271,6 +277,7 @@ async function dispatch(m, sender) {
     return {ok:true};
   }
   if ((await indexRules()).pauses.has(site)) return {ok:false, paused:true};
+  if (m.kind==='recover') return ZapNetwork.recover(site,m.item,sender.tab.id,(await indexRules()).sources.get(site));
   if (m.kind === 'load') {
     const [selectors, articles] = await Promise.all([fixes(site), articlesEnabled(site)]);
     // An unavailable stylesheet in a loading tab must not disable independent
@@ -312,7 +319,7 @@ api.runtime.onMessage.addListener((message, sender, answer) => {
     return result;
   };
   let task;
-  if (['detect','save','pause','articles','remove','disable','restore','undo','state'].includes(message?.kind)) {
+  if (['preference','backup','recover','detect','save','pause','articles','remove','disable','restore','undo','state'].includes(message?.kind)) {
     task = edits.then(run);
     edits = task.catch(() => {});
   } else task = run();

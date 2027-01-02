@@ -44,12 +44,41 @@ struct GeometryTests {
         try check(CoverCoordinator.resolve(binding:nil,owned:[other,original],reference:w.size) == nil)
         try check(CoverCoordinator.resolve(binding:nil,owned:[resized],reference:w.size) == nil)
         try check(CoverCoordinator.resolve(binding:nil,owned:[original],reference:w.size) == original)
+        try check(CoverCoordinator.resolve(binding:nil,owned:[original],reference:w.size,scope:.session) == nil)
+        try check(CoverCoordinator.resolve(binding:original,owned:[other],reference:w.size,scope:.session) == nil)
+        let relaunched = TargetWindow(pid:16,id:2,rect:w)
+        try check(CoverCoordinator.resolve(binding:original,owned:[relaunched],reference:w.size,scope:.session) == nil)
+        try check(CoverCoordinator.resolve(binding:original,owned:[other,original],reference:w.size,scope:.session) == original)
+        try check(CoverCoordinator.resolve(binding:original,owned:[other,original],reference:w.size,scope:.matching) == other)
+        try check(CoverCoordinator.resolve(binding:original,owned:[resized,other],reference:w.size,scope:.matching) == nil)
+        try check(rule.placement.safeRect(in:w) == ad)
+        try check(rule.placement.safeRect(in:moved) == nil)
+        try check(rule.placement.safeRect(in:w.insetBy(dx:-12,dy:-4)) != nil)
+        try check(rule.placement.safeRect(in:w.insetBy(dx:80,dy:1)) == nil)
+        let center = Placement(area:CGRect(x:-300,y:100,width:100,height:20),window:w)!
+        try check(center.safeRect(in:w.insetBy(dx:20,dy:0)) == nil)
         let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:path) }
         let store = RuleStore(url:path.appendingPathComponent("rules.json"))
         try check(try store.read() == [])
         try store.write([rule])
         try check(try store.read() == [rule])
+        var temporary = rule
+        temporary.id = UUID()
+        temporary.scope = .session
+        var matching = rule
+        matching.id = UUID()
+        matching.scope = .matching
+        try store.write([rule, temporary])
+        try check(try store.read() == [rule])
+        try store.backup.write([rule, matching, temporary])
+        try check(try store.backup.read() == [rule, matching])
+        try check(try store.backup.missing(from:[rule]) == [matching])
+        var same = rule
+        same.id = UUID()
+        try check(try store.backup.missing(from:[same, matching]).isEmpty)
+        try JSONEncoder().encode([temporary]).write(to:store.backup.url)
+        do { _ = try store.backup.read(); fatalError("temporary rule imported") } catch { count += 1 }
         try store.write([rule,rule])
         do { _ = try store.read(); fatalError("duplicate rule not rejected") } catch { count += 1 }
         try store.write([])

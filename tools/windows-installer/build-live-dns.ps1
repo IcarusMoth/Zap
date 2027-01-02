@@ -34,10 +34,10 @@ foreach ($tool in 'go.exe','cl.exe','rc.exe','link.exe') {
 }
 # Work in an isolated copy so the release pin and existing binaries stay intact.
 foreach ($dir in $bin, $dist, "$build\windows", "$build\shared", "$build\dns\data",
-         "$build\dns\windows", "$build\browser\src", "$build\tmp") {
+         "$build\dns\windows", "$build\dns\webpolicy", "$build\browser\src", "$build\tmp") {
     $null = [IO.Directory]::CreateDirectory($dir)
 }
-foreach ($dir in 'windows','shared','dns','dns\windows') {
+foreach ($dir in 'windows','shared','dns','dns\windows','dns\webpolicy') {
     Get-ChildItem -LiteralPath "$root\$dir" -File |
         Where-Object { $_.Extension -in '.go','.mod','.sum','.ps1','.hpp','.cpp','.ico',
             '.manifest','.rc','.cmd','.txt','.md' } | Copy-Item -Destination "$build\$dir"

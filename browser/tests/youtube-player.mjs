@@ -58,7 +58,7 @@ class Player {
     return btn;
   }
 }
-function fixture(hostname='www.youtube.com', players=[new Player()]){
+function fixture(hostname='www.youtube.com', players=[new Player()], ZapOptions){
   let now=0, id=0;
   const timers = new Map();
   const document = Object.assign(new Emitter(),{
@@ -68,7 +68,7 @@ function fixture(hostname='www.youtube.com', players=[new Player()]){
   });
   const window = new Emitter();
   vm.runInNewContext(source,{
-    location:{hostname}, document, window, HTMLVideoElement:Video,
+    location:{hostname}, document, window, HTMLVideoElement:Video, ZapOptions,
     getComputedStyle:x=>x, performance:{now:()=>now},
     setTimeout(cb,ms){assert(ms>=100); timers.set(++id,cb);return id;},
     clearTimeout(i){timers.delete(i);},
@@ -88,6 +88,14 @@ for (const host of ['example.org','www.youtube.com.invalid','notyoutube.com','yo
   const f=fixture(host);
   assert.equal(f.document.handlers.size,0);
   assert(!f.players[0].observer);
+}
+{
+  const f=fixture(undefined,undefined,{muteCommercials:false}), p=f.players[0], v=p.videos[0];
+  const skip=p.skip();
+  f.document.hit=skip;
+  p.mark('ad-showing');
+  assert.equal(skip.clicks,1);
+  assert.equal(v.muted,false);
 }
 for (const host of ['www.youtube.com','m.youtube.com','music.youtube.com','www.youtube-nocookie.com']) {
   const f=fixture(host), p=f.players[0], v=p.videos[0];

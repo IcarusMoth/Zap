@@ -21,7 +21,19 @@ struct Cover {
 struct Rule {
     Cover value{};
     wstring uid;
+    HWND bound{};
+    DWORD pid{};
+    bool temporary() const { return uid.empty(); }
 };
+constexpr DWORD matchingWindows=2;
+constexpr DWORD hideCovers=1,skipLearning=2;
+constexpr wchar_t policyKey[]=L"Software\\Zap\\CoverPolicy";
+inline DWORD coverPolicy(const wchar_t *path) {
+    DWORD flags=0,size=sizeof flags;
+    auto status=RegGetValueW(HKEY_CURRENT_USER,policyKey,path,RRF_RT_REG_DWORD,nullptr,&flags,&size);
+    if(status==ERROR_FILE_NOT_FOUND || status==ERROR_PATH_NOT_FOUND) return 0;
+    return status==ERROR_SUCCESS ? flags : hideCovers|skipLearning;
+}
 struct Target {
     HWND hwnd{};
     DWORD pid{};
@@ -42,9 +54,12 @@ inline bool sameWindow(const Cover &a,const Cover &b) {
 }
 inline Box placed(const Cover &a,const Cover &window) {
     if(!sameApp(a,window) || a.dpi!=window.dpi) return {};
-    if(!a.follow && !sameWindow(a,window)) return {};
-    auto b=anchor(a.region,a.width,a.height,window.width,window.height);
-    return validCover(b,window.width,window.height)?b:Box{};
+    if(a.follow!=1 && !sameWindow(a,window)) return {};
+    return safeAnchor(a.region,a.width,a.height,window.width,window.height);
+}
+inline bool validRule(const Cover &a) {
+    return a.version==1 && !a.path[1023] && !a.cls[255] && a.path[0] && a.cls[0] && a.dpi &&
+           a.tint<=2 && a.follow<=matchingWindows && validCover(a.region,a.width,a.height);
 }
 inline bool eligible(HWND h) {
     if(!IsWindow(h) || !IsWindowVisible(h) || IsIconic(h) || h==GetDesktopWindow() ||
@@ -118,9 +133,7 @@ inline bool readRules(std::vector<Rule> &rules) {
         DWORD type=0,n=64,bytes=sizeof a;
         auto status=RegEnumValueW(k,i,uid,&n,nullptr,&type,reinterpret_cast<BYTE*>(&a),&bytes);
         if(status==ERROR_NO_MORE_ITEMS) break;
-        if(status!=ERROR_SUCCESS || type!=REG_BINARY || bytes!=sizeof a || a.version!=1 ||
-           a.path[1023] || a.cls[255] || !a.path[0] || !a.cls[0] ||
-           a.tint>2 || a.follow>1 || !validCover(a.region,a.width,a.height)) continue;
+        if(status!=ERROR_SUCCESS || type!=REG_BINARY || bytes!=sizeof a || !n || !validRule(a)) continue;
         rules.push_back({a,uid});
     }
     RegCloseKey(k);
@@ -130,7 +143,7 @@ inline bool readRules(std::vector<Rule> &rules) {
 inline bool save(const Cover &v) {
     GUID id{};
     wchar_t uid[64]{};
-    if(FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id,uid,64) || !validCover(v.region,v.width,v.height)) return false;
+    if(FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id,uid,64) || !validRule(v)) return false;
     HKEY k;
     if(RegCreateKeyExW(HKEY_CURRENT_USER,key,0,nullptr,0,KEY_SET_VALUE,nullptr,&k,nullptr)!=ERROR_SUCCESS)
         return false;
@@ -163,6 +176,12 @@ inline bool coveredByOther(HWND target,Box area) {
 }
 
 inline std::vector<Rule> rules;
+inline void reloadRules() {
+    std::vector<Rule> fresh;
+    if(!readRules(fresh)) return;
+    for(const auto &r:rules) if(r.temporary() && fresh.size()<maxRules) fresh.push_back(r);
+    rules.swap(fresh);
+}
 inline std::vector<HWND> masks;
 inline HWND controller=nullptr;
 inline bool busy=false, paused=false, pending=false, moving=false;
@@ -225,6 +244,10 @@ inline void tintMask(HWND h,DWORD tint) {
 
 inline void refresh() {
     pending=false;
+    if(!busy) rules.erase(std::remove_if(rules.begin(),rules.end(),[](const auto &r) {
+        DWORD pid=0;
+        return r.temporary() && (!GetWindowThreadProcessId(r.bound,&pid) || pid!=r.pid);
+    }),rules.end());
     if(paused || rules.empty()){
         hideAll(); track(nullptr);
         if(foregroundHook){ UnhookWinEvent(foregroundHook);foregroundHook=nullptr;}
@@ -239,15 +262,21 @@ inline void refresh() {
         return wcscmp(activeClass,r.value.cls)==0;
     })) {hideAll();track(nullptr);return;}
     Target t{};
-    if(!identify(active,t)){hideAll();track(nullptr);return;}
+    if(!identify(active,t) || (coverPolicy(t.signature.path)&hideCovers)){hideAll();track(nullptr);return;}
     struct Region { Box box; DWORD tint; };
     std::array<Region,maxRules> visible{};
     size_t count=0;
+    bool checked=false,unique=false;
     for(const auto &r:rules) {
-        if(_wcsicmp(r.value.path,t.signature.path) || wcscmp(r.value.cls,t.signature.cls)) continue;
+        if(!sameApp(r.value,t.signature)) continue;
+        if(r.temporary() && (r.bound!=t.hwnd || r.pid!=t.pid)) continue;
         track(&t);
         auto b=placed(r.value,t.signature);
         if(!b.w) continue;
+        if(!r.temporary() && r.value.follow!=matchingWindows) {
+            if(!checked) {unique=unambiguous(t);checked=true;}
+            if(!unique) continue;
+        }
         b.x+=t.origin.x; b.y+=t.origin.y;
         if(count<maxRules) visible[count++]={b,r.value.tint};
     }
@@ -259,7 +288,7 @@ inline void refresh() {
         return count!=0;
     });
     if(!count || std::find(targetHooks.begin(),targetHooks.end(),nullptr)!=targetHooks.end() ||
-        !unambiguous(t) || active!=GetForegroundWindow()) {hideAll();return;}
+        active!=GetForegroundWindow()) {hideAll();return;}
     // Insert the masks in stable order above the app. Respect higher-priority
     // system windows, and skip movement and painting for unchanged covers.
     HWND above=GetWindow(active,GW_HWNDPREV);

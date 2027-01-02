@@ -4,13 +4,30 @@ The desktop apps run their bundled ZapDNS worker in a separate update mode. The 
 
 ## Trust and recovery
 
-The only release source is [IcarusMoth/Zap](https://github.com/IcarusMoth/Zap). The [daily workflow](../../.github/workflows/filters.yml) checks all four public inputs in a temporary directory. It publishes a data-only pre-release tagged `zap-filters`. Application packages use stable tags such as `v0.7.9`. The latest stable release must include both installers and `Zap-app.json`.
+The only release source is [IcarusMoth/Zap](https://github.com/IcarusMoth/Zap). The [daily workflow](../../.github/workflows/filters.yml) checks all four public inputs in a temporary directory. It publishes a data-only pre-release tagged `zap-filters`. Application packages use stable tags such as `v0.8.0`. The latest stable release must include both installers and `Zap-app.json`.
 
 Zap verifies Ed25519 signatures with separate pinned public keys for each channel, then checks asset names, sizes and SHA-256 digests. GitHub Actions receives only the filter key. The application key stays offline from GitHub. These signatures are specific to the updater. They do not confer Apple notarization or Windows publisher trust. Install the first copy from a trusted source.
 
 Filters must be no more than ten days old to activate. The resolver checks the active manifest at its existing 12-second policy interval. An interrupted download or invalid replacement leaves the previous working index in memory. With no usable signed pack at startup, Zap uses its bundled filters. Learned rules and exceptions remain separate. The browser bridge applies at most 4,096 changes against the bundled baseline. Safari changes are supplemental exact matches. Browser code and the compiled base rules are shipped with the app.
 
 Turn off automatic updates under **Updates** to stop scheduled checks. A check that has already started can finish. To return to the built-in data, quit Zap after stopping Live DNS, move the `Updates` subfolder out of the Zap data directory, then relaunch. The data directory is `~/Library/Application Support/Zap` on Mac and `%LOCALAPPDATA%\Zap\DNS` on Windows. Keep the remaining files in place. Permanent system hosts entries are managed separately in Automatic protection.
+
+## Browser threat data and reader hints
+
+The daily workflow also builds `Zap-web.json` for the `zap-filters` prerelease. It selects active domains from [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) corroborated by at least one of [The Block List Project’s phishing and malware feeds](https://github.com/blocklistproject/Lists). The generator never opens the listed websites. It excludes private and shared suffixes, protected services and invalid names. Sites appearing in all three lists take priority. A deterministic sample fills the remaining space, up to 8,000 names. Attribution and the MIT grant travel inside the signed document.
+
+Reader hints come from [the reviewed token list](web/markers.txt). Each is a short literal word or hyphenated identifier. The client rejects selectors, URLs, scripts, additional fields, invalid signatures, rollbacks and data older than ten days. Browser messages contain only the version, hostnames and up to 48 tokens in fewer than 240 KB. An unavailable browser feed leaves the primary filters and application updates independent.
+
+To reproduce the daily build, use an empty absolute `STAGE` directory, the release signing directory `KEYS`, and the same Go toolchain as the DNS worker. Run from the repository root after building the DNS worker.
+
+```sh
+(cd dns && go test ../tools/updates/web/main.go ../tools/updates/web/main_test.go)
+(cd dns && go run ../tools/updates/web/main.go -output "$STAGE/Zap-web-input.json")
+go run tools/updates/main.go -mode web -keys "$KEYS" -assets "$STAGE"
+(cd dns && ZAP_WEB_VERIFY_FILE="$STAGE/Zap-web.json" go test -count=1 -run '^TestWebPublished$' -v .)
+```
+
+Upload only `Zap-web.json` to the `zap-filters` prerelease. Keep `Zap-web-input.json` out of release assets.
 
 ## Startup across upgrades
 
@@ -37,7 +54,7 @@ Set `ZAP_FILTER_SEED` as an Actions secret with the contents of `filters.seed`. 
 For an app release, align the worker, desktop, extension and installer versions. Run the [build and test steps](../../README.md#development) and verify both installers. Copy only those two installers to an empty release directory. With `KEYS` pointing at the private signing folder and `RELEASE` at that directory, sign and publish the exact tested files.
 
 ```sh
-version=0.7.9
+version=0.8.0
 go run tools/updates/main.go -mode app -version "$version" -keys "$KEYS" -assets "$RELEASE"
 gh release create "v$version" --repo IcarusMoth/Zap --target main --latest --title "Zap $version" \
   "$RELEASE/Zap-app.json" "$RELEASE/Zap-$version-macOS-Universal.pkg" \

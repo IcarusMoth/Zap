@@ -5,6 +5,8 @@ The [Mac installer](https://github.com/IcarusMoth/Zap/releases/latest) contains 
 * **Zap for Safari** blocks requests and hides ad slots using Safari’s built-in content blocker.
 * **Zap for YouTube** hides subscription popups on article sites you allow, filters player ads on six YouTube hosts and supports playback on compatible streaming sites.
 
+The toolbar also includes **Pick an element**, **Privacy**, **Page cleanup**, **Playback** and **Activity and diagnostics**. Grant website access where needed. The web extension uses declarative network filtering for privacy headers, pixel rules and known threat domains. It reads the validated browser data file through its native handler. Interactive rules and preferences are local to Safari. Select a page item to hide temporarily or preview a saved selector. Source blocking through the element picker and cross-device sync are available in the other desktop browsers.
+
 Neither extension records browsing history or captures the screen. The YouTube extension uses a nonpersistent background script for optional sponsor lookups.
 
 ## Enable on this Mac
@@ -33,7 +35,7 @@ To display a subscription offer again, open **Zap for YouTube** in Safari’s to
 
 ## YouTube playback
 
-The web extension injects the same three scripts as the desktop browser packages at document start, limited to HTTPS on `youtube.com`, `www.youtube.com`, `m.youtube.com`, `music.youtube.com`, `youtube-nocookie.com` and `www.youtube-nocookie.com`. A page script removes ad instructions from recognized player data. An isolated script handles marked ads, hides and mutes the relevant video, and clicks an eligible visible Skip control. It restores playback state when the ad finishes. When the player exposes a separate ad video, the script can speed up that video. A shared video can still have a silent wait. The other isolated script applies optional community sponsor timestamps. Unmarked ads and promotions embedded in the program can remain.
+The web extension injects the same media scripts as the desktop browser packages at document start, limited to HTTPS on `youtube.com`, `www.youtube.com`, `m.youtube.com`, `music.youtube.com`, `youtube-nocookie.com` and `www.youtube-nocookie.com`. A page script removes ad instructions from recognized player data. An isolated script handles marked ads, hides and mutes the relevant video, and clicks an eligible visible Skip control. It restores playback state when the ad finishes. When the player exposes a separate ad video, the script can speed up that video. A shared video can still have a silent wait. The other isolated script applies optional community sponsor timestamps. Unmarked ads and promotions embedded in the program can remain.
 
 ## Streaming compatibility
 
@@ -43,7 +45,7 @@ If system filtering prevents playback, enable **Streaming compatibility** in Zap
 
 ## Coverage and verification
 
-[Safari’s declarative content blocker](https://developer.apple.com/documentation/safariservices/creating-a-content-blocker) is separate from Chrome and Firefox’s interactive picker. Version 0.7.9 contains 65,410 static rules.
+[Safari’s declarative content blocker](https://developer.apple.com/documentation/safariservices/creating-a-content-blocker) is separate from Chrome and Firefox’s interactive picker. Version 0.8.0 contains 65,410 static rules.
 
 * 13,332 exact ad hosts use the shared expanded pack.
 * 51,699 third-party domain filters cover listed hosts and their subdomains.

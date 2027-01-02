@@ -48,7 +48,8 @@ const updates=join(home,'Library/Application Support/Zap/Updates');
       const match=async(host,type='image',site='publisher.org')=>{
         const {matchedRules}=await dnr.testMatchOutcome({
           url:'https://'+host+'/banner',type,initiator:'https://'+site});
-        return matchedRules.map(r=>r.rulesetId);
+        const headers=new Set((await dnr.getDynamicRules()).filter(r=>r.action.type==='modifyHeaders').map(r=>r.id));
+        return matchedRules.filter(r=>r.rulesetId!=='_dynamic' || !headers.has(r.ruleId)).map(r=>r.rulesetId);
       };
       const step=async()=>{
         await bridge.check(async()=>{});
