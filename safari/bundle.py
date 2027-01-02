@@ -11,7 +11,7 @@ def bundle(name, executable, suffix='', point='', handler='', description=''):
     directory = root / 'PlugIns' / (executable + '.appex') / 'Contents' if suffix else root
     for subdir in ('MacOS', 'Resources'):
         (directory / subdir).mkdir(parents=True, exist_ok=True)
-    plist = dict(CFBundleInfoDictionaryVersion='6.0', CFBundleVersion='80',
+    plist = dict(CFBundleInfoDictionaryVersion='6.0', CFBundleVersion='81',
                  CFBundleShortVersionString=version, CFBundleName=name,
                  CFBundleDisplayName=name, CFBundleDevelopmentRegion='en',
                  CFBundleSupportedPlatforms=['MacOSX'], LSMinimumSystemVersion='14.8.9',
@@ -38,10 +38,10 @@ matches = ['https://' + host + '/*' for host in (
 playback = ['https://' + host + '/*' for host in (
     'paramountplus.com', 'www.paramountplus.com', 'cbs.com', 'www.cbs.com')]
 manifest = dict(manifest_version=3, name='Zap for YouTube', version=version,
-                description=description, host_permissions=matches + playback,
+                description=description, host_permissions=matches + playback + ['http://*/*','https://*/*'],
                 permissions=['storage','nativeMessaging','alarms','declarativeNetRequest'],
                 optional_host_permissions=['https://sponsor.ajay.app/*'],
-                background=dict(scripts=['policy.js','web-protection.js','preferences.js','network.js','web-safari.js','sponsor-background.js','playback-background.js'],persistent=False),
+                background=dict(scripts=['policy.js','web-protection.js','preferences.js','web-safari.js','sponsor-background.js','playback-background.js'],persistent=False),
                 action=dict(default_popup='sponsor.html',default_title='Zap for YouTube',
                             default_icon={str(size): f'icons/{size}.png' for size in (16, 32, 128)}),
                 icons={str(size): f'icons/{size}.png' for size in (16, 32, 128)},
@@ -53,6 +53,9 @@ manifest = dict(manifest_version=3, name='Zap for YouTube', version=version,
                     dict(matches=playback, js=[script], run_at='document_start',
                          all_frames=False, world=world)
                     for script, world in [('playback.js', 'MAIN'), ('playback-session.js', 'ISOLATED')]] + [
+                    dict(matches=['http://*/*', 'https://*/*'],
+                         exclude_matches=['https://sponsor.ajay.app/*'],
+                         js=['privacy-safari.js'],run_at='document_start',all_frames=False,world='MAIN'),
                     dict(matches=['http://*/*', 'https://*/*'],
                          exclude_matches=['https://sponsor.ajay.app/*'],
                          js=['policy.js','web-protection.js','preferences.js','media-player.js','protection-content.js','articles.js', 'articles-safari.js'], run_at='document_start',

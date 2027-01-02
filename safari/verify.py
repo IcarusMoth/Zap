@@ -21,7 +21,7 @@ playback = {f'https://{name}/*' for name in (
 with ZipFile(here / 'dist/Zap-Safari.zip') as archive:
     app = plistlib.loads(archive.read(root + 'Info.plist'))
     assert app['CFBundleIdentifier'] == 'personal.zap.safari'
-    assert app['CFBundleVersion'] == '80' and app['CFBundleShortVersionString'] == '0.8.0'
+    assert app['CFBundleVersion'] == '81' and app['CFBundleShortVersionString'] == '0.8.0'
     for name, suffix, point, handler in (
         ('ZapRules', 'rules', 'content-blocker', 'ZapBlockerHandler'),
         ('ZapYouTube', 'youtube', 'web-extension', 'ZapYouTubeHandler')
@@ -70,13 +70,14 @@ with ZipFile(here / 'dist/Zap-Safari.zip') as archive:
         assert manifest['version'] == app['CFBundleShortVersionString']
         assert manifest['permissions'] == ['storage','nativeMessaging','alarms','declarativeNetRequest']
         assert manifest['optional_host_permissions'] == ['https://sponsor.ajay.app/*']
-        assert manifest['background'] == {'scripts':['policy.js','web-protection.js','preferences.js','network.js','web-safari.js','sponsor-background.js', 'playback-background.js'], 'persistent':False}
+        assert manifest['background'] == {'scripts':['policy.js','web-protection.js','preferences.js','web-safari.js','sponsor-background.js', 'playback-background.js'], 'persistent':False}
         assert archive.read(resources + manifest['action']['default_popup']) == (here / 'sponsor.html').read_bytes()
-        assert set(manifest['host_permissions']) == hosts | playback
+        assert set(manifest['host_permissions']) == hosts | playback | {'http://*/*','https://*/*'}
         scripts = [(['youtube-response.js'], 'MAIN', hosts, True),
                    (['media-player.js','youtube-player.js','sponsor-player.js'], 'ISOLATED', hosts, True),
                    (['playback.js'], 'MAIN', playback, False),
                    (['playback-session.js'], 'ISOLATED', playback, False),
+                   (['privacy-safari.js'],'MAIN',{'http://*/*','https://*/*'},False),
                    (['policy.js','web-protection.js','preferences.js','media-player.js','protection-content.js','articles.js','articles-safari.js'], 'ISOLATED', {'http://*/*','https://*/*'}, False)]
         assert len(manifest['content_scripts']) == len(scripts)
         assert manifest['content_scripts'][-1]['exclude_matches'] == manifest['optional_host_permissions']
@@ -86,8 +87,8 @@ with ZipFile(here / 'dist/Zap-Safari.zip') as archive:
             assert item['run_at'] == 'document_start' and item['all_frames'] is frames
         pages = [name for names, *_ in scripts for name in names]
         assert b'src="articles-toggle.js"' in archive.read(resources + 'sponsor.html')
-        for filename in (*pages, *manifest['background']['scripts'], 'sponsor-toggle.js', 'articles-toggle.js', 'settings.js',
+        for filename in (*pages, *manifest['background']['scripts'], 'sponsor-toggle.js', 'articles-toggle.js', 'settings.js', 'status-safari.js',
                          'popup.css', *manifest['icons'].values()):
-            folder = here if filename in ('articles-safari.js', 'articles-toggle.js','web-safari.js') else source
+            folder = here if filename in ('articles-safari.js', 'articles-toggle.js','web-safari.js','privacy-safari.js','status-safari.js') else source
             assert archive.read(resources + filename) == (folder / filename).read_bytes(), filename
 print('Verified Safari extensions, article, YouTube and playback scopes, rule pack, entitlements and scripts.')

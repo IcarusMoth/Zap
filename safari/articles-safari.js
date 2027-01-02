@@ -4,6 +4,9 @@
   if (window.top !== window || !/^https?:$/.test(location.protocol) || !location.hostname) return;
   const api = globalThis.browser;
   const site = location.hostname;
+  document.addEventListener('zap-options-ready',()=>{
+    if (globalThis.ZapOptions?.gpc) document.dispatchEvent(new Event('zap-privacy-enabled'));
+  },{once:true});
   globalThis.ZapStart?.().catch(()=>{});
   const key = 'articleOff:' + site;
   api.runtime.onMessage.addListener((message, sender, answer) => {

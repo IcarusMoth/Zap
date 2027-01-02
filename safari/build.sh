@@ -15,7 +15,7 @@ cp ../browser/src/icons/{16,32,128}.png "$web/Contents/Resources/icons"
 cp ../browser/src/youtube-{response,player}.js "$web/Contents/Resources"
 cp ../browser/src/playback.js ../browser/src/playback-{session,background}.js "$web/Contents/Resources"
 cp ../browser/src/sponsor-{player,background,toggle}.js ../browser/src/popup.css sponsor.html "$web/Contents/Resources"
-cp ../browser/src/{policy,web-protection,preferences,media-player,protection-content,network,settings}.js web-safari.js ../browser/src/articles.js articles-safari.js articles-toggle.js "$web/Contents/Resources"
+cp ../browser/src/{policy,web-protection,preferences,media-player,protection-content,settings}.js {web,privacy,status}-safari.js ../browser/src/articles.js articles-safari.js articles-toggle.js "$web/Contents/Resources"
 swift=(xcrun swiftc -O -swift-version 5 -target arm64-apple-macos14.0 -module-cache-path .build/cache -parse-as-library)
 "${swift[@]}" Rules.swift Handler.swift -application-extension -Xlinker -e -Xlinker _NSExtensionMain -lextension -framework Cocoa -o "$ext/Contents/MacOS/ZapRules"
 "${swift[@]}" YouTubeHandler.swift -application-extension -Xlinker -e -Xlinker _NSExtensionMain -lextension -framework SafariServices -o "$web/Contents/MacOS/ZapYouTube"
