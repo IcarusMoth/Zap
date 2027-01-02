@@ -113,14 +113,14 @@ def verify(apk, badging, signers):
                 data += license
             require(package.read(asset) == data, "Packaged filter or attribution mismatch")
         manifest = package.read("AndroidManifest.xml")
-        for text in (".ZapVpn", "android.permission.BIND_VPN_SERVICE",
+        for text in (".ShareActivity", "android.intent.action.SEND", ".ZapVpn", "android.permission.BIND_VPN_SERVICE",
                      "android.net.VpnService.SUPPORTS_ALWAYS_ON", ".AndroidInstaller", ".UpdateReceiver",
                      ".UpdateJob", "android.permission.BIND_JOB_SERVICE"):
             require(text.encode("utf-16le") in manifest or text.encode("utf-8") in manifest,
                     "Missing service or receiver declaration " + text)
         dex = package.read("classes.dex")
         require(dex.startswith(b"dex\n"), "Missing bytecode")
-        for cls in ("MainActivity", "ZapVpn", "DomainRules", "DnsPacket", "FilterFeed",
+        for cls in ("MainActivity", "ShareActivity", "CleanLink", "ZapVpn", "DomainRules", "DnsPacket", "FilterFeed", "WebFeed", "RulesStore",
                     "AppFeed", "AndroidInstaller", "UpdateReceiver", "UpdateJob"):
             require(("Lapp/zap/mobile/" + cls + ";").encode() in dex, "Missing class " + cls)
         # Both release channels share their respective public verification keys with desktop.

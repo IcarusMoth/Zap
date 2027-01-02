@@ -20,7 +20,7 @@ import java.util.*;
 public final class MainActivity extends Activity {
     private static final int WHITE = 0xfff7f7f8, SILVER = 0xffacacb3, BLACK = 0xff070708;
     private RulesStore store;
-    private TextView state, count, feed, foot, custom, appFeed;
+    private TextView state, count, feed, foot, custom, appFeed, snapshot, breakdown;
     private Button action, update, appAction;
     private String buildVersion;
     private boolean installAccess;
@@ -97,9 +97,15 @@ public final class MainActivity extends Activity {
         foot = text("",13,SILVER,false);
         place(card,foot,14);
         LinearLayout rules = section("Filtering");
+        toggle(rules,"Malware and phishing","Block exact hosts from the verified threat list.",RulesStore.THREATS);
+        divider(rules);
+        toggle(rules,"Fingerprinting hosts","Block four dedicated hosts. Can affect sign-in and fraud checks.",RulesStore.FINGERPRINT);
+        divider(rules);
         toggle(rules,"Streaming compatibility","Allow two playback hosts across apps.",RulesStore.STREAM);
         divider(rules);
         custom = item(rules,"Website rules", this::rulesDialog);
+        divider(rules);
+        breakdown = item(rules,"Check a hostname",this::checkRule);
         LinearLayout updates = section("Updates");
         toggle(updates,"Automatic app updates","Check GitHub every 12 hours.",UpdateJob.AUTO);
         divider(updates);
@@ -119,6 +125,8 @@ public final class MainActivity extends Activity {
         });
         place(content,update,10);
         LinearLayout info = section("Settings");
+        snapshot = item(info,"Local backup",this::backupDialog);
+        divider(info);
         item(info,"Always-on VPN",this::vpnSettings).setText("Set startup in Android settings");
         divider(info);
         item(info,"Privacy and filter sources",this::notices).setText("How Zap handles requests");
@@ -188,8 +196,13 @@ public final class MainActivity extends Activity {
         String title = vpn==null ? "Off" : !live ? "Starting…" : vpn.privateDns ? "Check DNS" :
             !vpn.online() ? "Waiting for network" : "On";
         state.setText(title);
-        count.setText(live ? String.format(Locale.getDefault(),"%,d blocked this session",vpn.blocked)
+        count.setText(live ? String.format(Locale.getDefault(),"%,d of %,d requests blocked this session",vpn.blocked,vpn.requests)
             : "On-device ad filtering");
+        breakdown.setText(live ? String.format(Locale.getDefault(),"%,d threat blocks · %,d custom blocks",vpn.malicious,vpn.custom)
+            : "Test an active rule without a DNS request");
+        snapshot.setText(store.backupTime()==0 ? "Save rules and filtering settings on this device" :
+            "Saved "+DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT)
+                .format(new Date(store.backupTime()*1000)));
         action.setText(vpn==null ? "Enable protection" : "Stop protection");
         action.setEnabled(true);
         foot.setText(vpn==null && ZapVpn.error!=null ? ZapVpn.error :
@@ -203,9 +216,17 @@ public final class MainActivity extends Activity {
         String version = filter==0 ? "Built-in list" :
             (live ? "Active filters" : "Last downloaded filters")+" · "+
             DateFormat.getDateInstance().format(new Date(filter*1000));
-        feed.setText(UpdateJob.checkingFilters ? "Checking signed filters…" :
-            store.prefs.getBoolean(UpdateJob.FILTER_ERROR,false) ?
-            version+" · Update failed. Existing filters retained." : version);
+        if (store.prefs.getBoolean(UpdateJob.FILTER_ERROR,false)) version+=" · Update failed";
+        if (store.prefs.getBoolean(RulesStore.THREATS,true)) {
+            long stamp = live ? vpn.rules.threatVersion : store.prefs.getLong(RulesStore.WEB_VERSION,0);
+            long now = RulesStore.now();
+            String threatStatus = stamp==0 ? "Waiting for verified data" :
+                stamp < now-864000 || stamp > now+3600 ? "Expired" :
+                DateFormat.getDateInstance().format(new Date(stamp*1000));
+            version+="\n"+(live ? "Threat list" : "Last threat download")+" · "+threatStatus;
+            if (store.prefs.getBoolean(UpdateJob.WEB_ERROR,false)) version+=" · Update failed";
+        }
+        feed.setText(UpdateJob.checkingFilters ? "Checking signed filters…" : version);
         renderUpdates();
     }
 
@@ -244,10 +265,63 @@ public final class MainActivity extends Activity {
         try (InputStream in=getAssets().open("NOTICE.txt")) {
             String info="Zap checks DNS names on this device. It saves your custom rules, settings and update status, with no browsing log. Allowed lookups go to your network’s resolver. App and filter checks contact GitHub and reveal your IP address. Apps using their own DNS and ads delivered with content can bypass filtering.\n\n";
             new AlertDialog.Builder(this).setTitle("Privacy and sources")
-                .setMessage(info + new String(FilterFeed.read(in,65536), StandardCharsets.UTF_8))
+                .setMessage(info + store.prefs.getString(RulesStore.WEB_NOTICE,"") + "\n\n" +
+                    new String(FilterFeed.read(in,65536), StandardCharsets.UTF_8))
                 .setPositiveButton("Done",null).show();
         } catch (IOException e) { message("Filter notice unavailable."); }
     }
+    private void backupDialog() {
+        boolean saved = store.backupTime()!=0;
+        String[] options = saved ? new String[]{"Replace backup","Restore backup","Delete backup"} :
+            new String[]{"Save backup"};
+        new AlertDialog.Builder(this).setTitle("Local backup").setItems(options,(d,choice)-> {
+            String detail = choice==0 ? "Save current website rules and filtering switches in Zap on this device? "+
+                (saved ? "The existing copy will be replaced." : "Uninstalling Zap also removes this copy.") :
+                choice==1 ? "Replace current website rules and filtering switches? Update and VPN settings stay unchanged." :
+                    "Remove the saved copy from this device? Current settings stay unchanged.";
+            new AlertDialog.Builder(this).setTitle(options[choice]).setMessage(detail)
+                .setPositiveButton(options[choice],(confirm,which)-> {
+                    if (choice==0) store.saveBackup();
+                    else if (choice==1) {
+                        if (store.restoreBackup()) { reload(); recreate(); }
+                        return;
+                    } else store.removeBackup();
+                    render();
+                }).setNegativeButton("Cancel",null).show();
+        }).setNegativeButton("Cancel",null).show();
+    }
+
+    private void checkRule() {
+        ZapVpn running=ZapVpn.current;
+        if (running==null || !running.active) { message("Enable protection to check active rules."); return; }
+        EditText field = hostnameField();
+        LinearLayout input=column();
+        input.setPadding(dp(21),dp(8),dp(21),dp(8));
+        input.addView(field,-1,-2);
+        TextView result=text("",15,WHITE,false);
+        place(input,result,8);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Check a hostname")
+            .setMessage("Checks active DNS rules locally. No request is sent and no hostname is saved.")
+            .setView(input).setNegativeButton("Done",null).setPositiveButton("Check",null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v-> {
+            result.setText("");
+            String name=DomainRules.normalize(field.getText().toString());
+            if (name==null) { field.setError("Enter a hostname without a URL or path."); return; }
+            ZapVpn vpn=ZapVpn.current;
+            if (vpn==null || !vpn.active) { result.setText("Protection is off."); return; }
+            String verdict;
+            switch (vpn.rules.decision(name)) {
+                case DomainRules.EXCEPTION: verdict="Allowed by exception"; break;
+                case DomainRules.CUSTOM: verdict="Blocked by custom rule"; break;
+                case DomainRules.THREAT: verdict="Blocked by threat list"; break;
+                case DomainRules.FINGERPRINT: verdict="Blocked by fingerprinting protection"; break;
+                case DomainRules.FILTER: verdict="Blocked by filter list"; break;
+                default: verdict="No matching block";
+            }
+            result.setText(name+"\n"+verdict);
+        });
+    }
+
     private void rulesDialog() {
         List<String> entries = new ArrayList<>(), hosts = new ArrayList<>();
         entries.add("Add a rule");
@@ -267,11 +341,18 @@ public final class MainActivity extends Activity {
                 }
             }).setNegativeButton("Close",null).show();
     }
-    private void addRule() {
+    private EditText hostnameField() {
         EditText field = new EditText(this);
         field.setHint("ads.example.com");
         field.setSingleLine();
-        field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+        field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        return field;
+    }
+
+    private void addRule() {
+        EditText field = hostnameField();
         LinearLayout input = column();
         input.setPadding(dp(21),dp(8),dp(21),dp(8));
         input.addView(field,-1,-2);
@@ -358,11 +439,13 @@ public final class MainActivity extends Activity {
         LinearLayout r=row(); labels(r,label,detail);
         Switch toggle = new Switch(this);
         toggle.setContentDescription(label);
-        toggle.setChecked(store.prefs.getBoolean(key,true));
+        toggle.setChecked(store.prefs.getBoolean(key,!key.equals(RulesStore.FINGERPRINT)));
         toggle.setOnCheckedChangeListener((v,on) -> {
             store.prefs.edit().putBoolean(key,on).apply();
-            if (key.equals(RulesStore.STREAM)) reload();
-            else {
+            if (key.equals(RulesStore.STREAM) || key.equals(RulesStore.THREATS) || key.equals(RulesStore.FINGERPRINT)) {
+                reload();
+                if (on && key.equals(RulesStore.THREATS)) UpdateJob.start(this);
+            } else {
                 if (!on && key.equals(UpdateJob.AUTO)) AndroidInstaller.cancel(this);
                 UpdateJob.start(this);
             }

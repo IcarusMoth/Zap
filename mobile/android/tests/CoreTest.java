@@ -42,6 +42,12 @@ public final class CoreTest {
         require(!names.blocks("except.ads.test") && names.blocks("sub.except.ads.test"), "allow exact");
         require(names.blocks("denied.test") && !names.blocks("new.denied.test"), "deny exact");
         require(!names.blocks("conflict.test"), "allow overrides all");
+        DomainRules fingerprints = new DomainRules(names,null,0,true);
+        require(!names.blocks("fpjs.io") && fingerprints.decision("fpjs.io")==DomainRules.FINGERPRINT &&
+            fingerprints.blocks("cdn.fingerprintjs.com") && fingerprints.blocks("fpjscdn.net") &&
+            fingerprints.blocks("openfpcdn.io") && !fingerprints.blocks("cdn.jsdelivr.net") &&
+            !fingerprints.blocks("unpkg.com") && !fingerprints.blocks("cdnjs.cloudflare.com"),
+            "optional fingerprinting without blocking shared CDNs");
         require("example.net".equals(DomainRules.normalize("  EXAMPLE.net. ")), "normalize");
         for (String bad : new String[] {null, "", ".", "a", "localhost", "..", "bad..example",
                 "https://ads.test", "ads.test/path", "*", "ad s.test", "*.test", ".ads.test",
@@ -76,6 +82,20 @@ public final class CoreTest {
                 "raw.githubusercontent.com", "accounts.google.com", "android.com", "notopenx.net"})
             require(!full.blocks(host), "critical domain " + host);
         System.out.println("PASS exact, suffix, exceptions, precedence, validation under 16 MiB heap");
+    }
+
+    private static void links() {
+        String base="https://example.org/story";
+        require(base.equals(CleanLink.clean(base+"?%75tm_source=article&fbclid=2")), "remove only tracking query");
+        require((base+"?a=z+a%20b&a=3#test").equals(CleanLink.clean(
+            base+"?a=z+a%20b&UTM_campaign=test&a=3&gclid=123#test")), "preserve raw URL and parameter order");
+        for (String raw : new String[] {null,"javascript:alert(1)?utm_test=123",
+            base,base+"?a=2","http://user@example.org/?fbclid=1",base+"?fbclid=1&X-Amz-Signature=1",
+            base+"?%74oken=x&fbclid=1",base+"?fbclid=1&a=2;token=b",base+"?utm_=1",base+"/login?gclid=1",
+            base+"?utm_test=1#checkout",base+"?utm_test=%XX",base+"?utm_test=2\n"+base,
+            base+"?utm_source=foo&state=encoded","https://example.org:443/?utm_id=t"})
+            require(CleanLink.clean(raw)==null,"preserve ambiguous and sensitive links");
+        System.out.println("PASS tracking link removal, raw query order and sensitive link exceptions");
     }
 
     private static String repeat(char c, int n) {
@@ -227,6 +247,7 @@ public final class CoreTest {
 
     public static void main(String[] args) throws IOException {
         rules();
+        links();
         synthetic();
         forwarding();
     }

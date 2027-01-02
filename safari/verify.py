@@ -21,7 +21,7 @@ playback = {f'https://{name}/*' for name in (
 with ZipFile(here / 'dist/Zap-Safari.zip') as archive:
     app = plistlib.loads(archive.read(root + 'Info.plist'))
     assert app['CFBundleIdentifier'] == 'personal.zap.safari'
-    assert app['CFBundleVersion'] == '81' and app['CFBundleShortVersionString'] == '0.8.0'
+    assert app['CFBundleVersion'] == '82' and app['CFBundleShortVersionString'] == '0.8.1'
     for name, suffix, point, handler in (
         ('ZapRules', 'rules', 'content-blocker', 'ZapBlockerHandler'),
         ('ZapYouTube', 'youtube', 'web-extension', 'ZapYouTubeHandler')

@@ -9,6 +9,7 @@ import struct
 import subprocess
 from tempfile import TemporaryDirectory
 import time
+from unittest.mock import patch
 from zipfile import ZipFile
 
 import build
@@ -62,7 +63,29 @@ def request(sock, host, qtype):
     return flags & 15, answers
 
 
-def runtime(engine, path, config, light, assets, live):
+def threat_probe(files, web):
+    hosts = set(web["Hosts"])
+    baseline = build.domains(files)
+    combined = build.domains(files, threats=hosts)
+    suffixes = set(baseline["domain_suffix"])
+    assert baseline["domain_suffix"] == combined["domain_suffix"]
+    assert set(combined["domain"]) == (set(baseline["domain"]) | hosts) - suffixes
+    assert build.domains(files, True, hosts) == build.domains(files, True)
+    # Pick a name that is new in Maximum. Both it and its child should
+    # resolve in Light. DNS answers come only from the local fixture.
+    old = set(baseline["domain"]) | set(build.domains(files, True)["domain"]) | set(build.PLAYBACK)
+    all_names = old | hosts | suffixes
+    for name in web["Hosts"]:
+        if name in old or len(name) > 240 or "child." + name in all_names:
+            continue
+        parts = name.split(".")
+        if any(".".join(parts[i:]) in suffixes for i in range(len(parts))):
+            continue
+        return name
+    raise AssertionError("Missing an independent Maximum threat probe")
+
+
+def runtime(engine, path, config, light, assets, live, threat):
     subprocess.run([engine, "check", "-c", path], check=True, timeout=15)
     checks = {
         "ads.pubmatic.com": True, "adservice.google.com": True,
@@ -71,6 +94,9 @@ def runtime(engine, path, config, light, assets, live):
         "imasdk.googleapis.com": False, "securepubads.g.doubleclick.net": True,
         "news.example.org": False, "apps.apple.com": False,
     }
+    if threat:
+        checks[threat] = not light
+        checks["child." + threat] = False
     # Keep the real update URL for the live test only. Use a local fixture
     # for every DNS question, including the unblocked controls.
     remote, = config["route"]["rule_set"]
@@ -109,7 +135,7 @@ def runtime(engine, path, config, light, assets, live):
             for name, blocked in checks.items():
                 for qtype in (1, 28):
                     result = request(sock, name, qtype)
-                    assert result == ((3, 0) if blocked else (0, 1)), (name, qtype, result)
+                    assert result == ((3, 0) if blocked else (0, 1)), (qtype, blocked, result)
     finally:
         process.terminate()
         process.wait(timeout=8)
@@ -129,6 +155,7 @@ def main():
         parser.error("--sing-box requires --assets")
     if args.live and not args.sing_box:
         parser.error("--live requires --sing-box and --assets")
+    web = threat = None
     if args.feed:
         # A corrupt or unrelated daily archive must never be republished.
         with TemporaryDirectory() as tmp:
@@ -149,18 +176,46 @@ def main():
                 except ValueError:
                     continue
                 raise AssertionError("Accepted tampered " + bad_name)
-        build.verified_feed(args.feed)
-        print("PASS publisher refused modified signed payload, signature and ZIP")
+            (copy / "Zap-web.json").write_bytes(manifest)
+            try:
+                build.verified_web(copy)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Accepted ad manifest as browser data")
+            for field in ("Payload", "Signature"):
+                envelope = json.loads((args.feed / "Zap-web.json").read_bytes())
+                envelope[field] = ("A" if envelope[field][0] != "A" else "B") + envelope[field][1:]
+                (copy / "Zap-web.json").write_text(json.dumps(envelope))
+                try:
+                    build.verified_web(copy)
+                except ValueError:
+                    continue
+                raise AssertionError("Accepted tampered web " + field)
+        files = build.verified_feed(args.feed)
+        web = build.verified_web(args.feed)
+        for offset in (11 * 86400, -3601):
+            with patch("build.time.time", return_value=web["Published"] + offset):
+                try:
+                    build.verified_web(args.feed)
+                except ValueError:
+                    continue
+                raise AssertionError("Accepted expired or future browser data")
+        threat = threat_probe(files, web)
+        print("PASS publisher refused tampering, channel substitution and invalid dates")
     with TemporaryDirectory() as work:
         root = Path(work)
         output = root / "Zap.zip"
-        build.build(output)
+        build.build(output, web)
         before = output.read_bytes()
-        build.build(output)
+        build.build(output, web)
         assert output.read_bytes() == before
         with ZipFile(output) as archive:
             assert set(archive.namelist()) == {"Zap.json", "Zap-Light.json", "README.md", "NOTICE.txt", "Setup.html"}
-            assert archive.read("NOTICE.txt") == (build.SHARED / "NOTICE.txt").read_bytes()
+            notice = archive.read("NOTICE.txt")
+            assert notice.startswith((build.SHARED / "NOTICE.txt").read_bytes())
+            if web:
+                assert notice.endswith(web["Notice"].encode("utf-8"))
             setup = archive.read("Setup.html").decode()
             if args.assets:
                 with ZipFile(args.assets / "Zap-iOS-DNS.zip") as remote_zip:
@@ -181,7 +236,7 @@ def main():
                 if args.sing_box:
                     path = root / name
                     path.write_bytes(body)
-                    runtime(args.sing_box.resolve(), path, config, light, args.assets, args.live)
+                    runtime(args.sing_box.resolve(), path, config, light, args.assets, args.live, threat)
 
 
 if __name__ == "__main__":

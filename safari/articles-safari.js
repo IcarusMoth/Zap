@@ -4,9 +4,12 @@
   if (window.top !== window || !/^https?:$/.test(location.protocol) || !location.hostname) return;
   const api = globalThis.browser;
   const site = location.hostname;
-  document.addEventListener('zap-options-ready',()=>{
+  // Page and extension worlds can start in either order in WebKit.
+  function signal() {
     if (globalThis.ZapOptions?.gpc) document.dispatchEvent(new Event('zap-privacy-enabled'));
-  },{once:true});
+  }
+  document.addEventListener('zap-options-ready',signal,{once:true});
+  document.addEventListener('zap-privacy-ready',signal,{once:true});
   globalThis.ZapStart?.().catch(()=>{});
   const key = 'articleOff:' + site;
   api.runtime.onMessage.addListener((message, sender, answer) => {

@@ -7,6 +7,8 @@ The extension adds browser request and page filtering on macOS and Windows. The 
 
 ## Protection controls
 
+On permitted sites, Zap checks for delayed prompts to disable ad blocking, including unnamed overlays and open shadow roots. It uses wording and page structure together. The filter hides matching notices locally, restores scrolling when possible and never accepts a request to allow ads. It preserves credential forms and security challenges. A separate placement check handles inline ad frames, dedicated slots and matching fallback images, including ads served by the site itself. Size alone does not identify an ad.
+
 **Privacy** can reject optional cookies when the page offers an explicit refusal, signal Global Privacy Control, strip common marketing parameters, unwrap recognized redirects and block tracking pixels. Signed threat data blocks a bounded list of independently corroborated domains, including links and downloads served by those hosts. It cannot scan downloaded files or guarantee safe destinations. Optional fingerprinting protection targets known scripts. It cannot prevent every fingerprint.
 
 **Page cleanup** recognizes labeled sponsored items, common popups, recommendations, sticky elements and empty ad slots. Protected forms and ambiguous prompts may remain. On two media failures, compatibility recovery can retry a matching learned media rule on one tab for two minutes. It leaves system filtering active. Reload to apply page settings.

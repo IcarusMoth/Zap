@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Zap Web</title>
+  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="mobile.css">
+  <script defer src="mobile.js"></script>
+  <script defer src="articles-toggle.js"></script>
+  <script defer src="web-protection.js"></script>
+  <script defer src="preferences.js"></script>
+  <script defer src="settings.js"></script>
+  <script defer src="status-safari.js"></script>
+</head>
+<body>
+  <header><img src="icons/32.png" width="26" height="26" alt=""><h1>Zap Web</h1></header>
+  <section id="articlePanel" hidden>
+    <div id="site"></div>
+    <div class="row" id="articleRow"><label for="articleOption">Hide subscription popups</label>
+      <button type="button" id="articleOption" role="switch" aria-checked="true" aria-label="Hide subscription popups on this site">On</button>
+    </div>
+    <button hidden id="openReader" type="button">Open reader</button>
+    <p id="articleStatus" role="status"></p>
+    <button hidden id="reload" type="button">Reload this tab to apply changes</button>
+  </section>
+  <section id="controls">
+    <details id="sponsors">
+      <summary>YouTube sponsors</summary>
+      <div class="row"><span>Paid sponsorships</span><button type="button" id="paid" role="switch" aria-label="Skip paid sponsorships" aria-checked="false" disabled>Off</button></div>
+      <div class="row"><span>Creator promotions</span><button type="button" id="creator" role="switch" aria-label="Skip creator promotions" aria-checked="false" disabled>Off</button></div>
+      <p>Uses labeled video chapters. Optional community timestamps send your IP address and a four-character video hash prefix to SponsorBlock.</p>
+      <div class="row"><span>Community timestamps</span><button type="button" id="community" role="switch" aria-label="Use community timestamps" aria-checked="false" disabled>Off</button></div>
+      <p id="sponsorStatus" role="status"></p>
+    </details>
+  </section>
+  <details id="license" hidden><summary>Threat data credits</summary><p id="credits"></p></details>
+</body>
+</html>

@@ -62,7 +62,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir feed
-          for name in Zap-filters.json Zap-filters.zip; do
+          for name in Zap-filters.json Zap-filters.zip Zap-web.json; do
             curl -q -fsSL --retry 3 --max-time 60 --proto '=https' --proto-redir '=https' \
               "https://github.com/$GITHUB_REPOSITORY/releases/download/zap-filters/$name" -o "feed/$name"
           done
@@ -96,6 +96,7 @@ jobs:
           adb logcat -d -s ZapTest:I AndroidRuntime:E > "$RUNNER_TEMP/check.log"
           cat "$RUNNER_TEMP/check.log"
           grep -q 'Verified filter update' "$RUNNER_TEMP/check.log"
+          grep -q 'Verified threat rules and local backup' "$RUNNER_TEMP/check.log"
           grep "versionCode=$expected " "$RUNNER_TEMP/package.txt"
           adb shell am start -W -n "$package/.MainActivity"
           sleep 3

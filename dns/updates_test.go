@@ -95,7 +95,7 @@ func TestSignedUpdates(t *testing.T) {
 		}
 	}
 	installer := []byte("synthetic installer bytes")
-	app := releaseDoc{1, repository, "app", "0.8.1", now, map[string]releaseAsset{}}
+	app := releaseDoc{1, repository, "app", "0.8.2", now, map[string]releaseAsset{}}
 	for _, platform := range []string{"darwin", "windows"} {
 		app.Files[installerName(app.Version, platform)] = assetOf(installer)
 	}

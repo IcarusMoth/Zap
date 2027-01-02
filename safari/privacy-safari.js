@@ -8,4 +8,5 @@
         Object.defineProperty(navigator,'globalPrivacyControl',{get:()=>true,configurable:true});
     } catch {}
   },{once:true});
+  document.dispatchEvent(new Event('zap-privacy-ready'));
 })();

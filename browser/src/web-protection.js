@@ -96,7 +96,8 @@
 
   const credential='input[type=password],input[autocomplete^="cc-"],[data-checkout],textarea,select,[contenteditable]:not([contenteditable=false])';
   const interactive='form,input:not([type=hidden]),button,textarea,select,[contenteditable],a[href],video,audio';
-  const skip='[data-zap-reader],nav,form,[contenteditable]:not([contenteditable=false]),[role=alertdialog]';
+  const protectedUI='[data-zap-reader],nav,form,[contenteditable]:not([contenteditable=false])';
+  const skip=protectedUI+',[role=alertdialog]';
   const modal='dialog[open],[role=dialog],[aria-modal=true],[popover]';
   const prompts=modal+',.popup,.modal,[data-popup],[data-modal],[data-cookie-banner],[data-consent-banner]';
   const promptName=/(?:cookie[-_]?(?:banner|consent|notice|bar)|(?:gdpr|consent)[-_]?banner|onetrust[-_]banner|didomi|qc-cmp|newsletter|email[-_]popup|notif(?:ication)?[-_]prompt|push[-_]prompt|webpush|onesignal|app[-_](?:banner|install)|smart[-_]?(?:app[-_]?)?banner|open[-_]in[-_]app|download[-_]app|promo[-_](?:banner|popup|modal)|promotional|countdown|exit[-_]intent|spin[-_]to[-_]win|share[-_](?:wall|gate|overlay)|social[-_]popup|(?:floating|sticky)[-_](?:video|player)|video[-_]dock|ad[-_]?block|blocker[-_]modal)/i;
@@ -124,8 +125,32 @@
   const reject=/^(?:reject(?: all)?(?: (?:optional |non[- ]essential )?cookies)?|decline(?: all)?(?: cookies)?|reject (?:all )?(?:optional|non[- ]essential)(?: cookies)?|(?:use |allow |accept )?(?:strictly )?(?:essential|necessary)(?: cookies)? only|only (?:strictly )?(?:necessary|essential)(?: cookies)?|continue without accepting|refuse all|tout refuser|continuer sans accepter|alle ablehnen|nur notwendige cookies|rechazar todo[s]?|rechazar todas(?: las cookies)?|rifiuta tutto|rejeitar todos|tudo rejeitar|alles weigeren)$/iu;
   const account=/\b(?:log[ -]?in|sign[ -]?in|checkout|billing|payment|password|credit card|complete (?:your )?(?:order|purchase)|manage (?:my |your )?(?:subscription|account)|reset access|two.factor|captcha|verify your identity|create (?:an? |your )?account)\b/i;
   const notice=/cookie|consent|onetrust|didomi|qc-cmp/i;
-  const anti=/\bad[ -]?block(?:ing|er|ers| plus)?\b/i;
-  const blockRequest=/disable|turn off|detected|allow (?:our )?ads|whitelist|pause|deactivate|preventing|blocking ads/i;
+  const article='main,article,[role=main],[itemprop~=articleBody],[data-zap-reader]';
+  const wallUI=modal+',[role=alertdialog]';
+  const adUnits=slots+',[data-freestar-ad],[data-fuse][data-ad-size],[data-ad-position],[data-ad-unit-path],[data-ad-client],'+
+    '[id^="google_ads_iframe_"],[id^="google_ads_frame"],iframe[id^="aswift_"],[aria-label="advertisement" i],'+
+    '.ad-leaderboard,.ad-rectangle,.ad-interstitial,.ad-adhesion,.ad-mrec,.ad-box,.ad-wrap,.ad-space';
+  const adName=/(?:^|\s)(?:google_ads_(?:iframe_|frame)|aswift_|ad-(?:leaderboard|rectangle|interstitial|adhesion|mrec|box|wrap|space)(?:\s|$))/i;
+  const adAttr=/^data-(?:freestar-ad|fuse|ad-position|ad-unit-path|ad-client)$/;
+  const unitBadge=/^(?:advertisement|advertising|anzeige|publicité|publicidad|pubblicità|publicidade|advertentie|広告|广告|廣告)$/iu;
+  const anti=/adblock(?:ing|ers?)?|block(?:ing|ed)?(?:our|the)?ad(?:s|vertis)|ads(?:are|havebeen)?blocked|werbeblocker|bloque(?:ur|ador)(?:de|des)?(?:pub|anunc)/;
+  const request=/disabl|turn(?:it)?off|detect|allow(?:list|(?:our|the)?ads)|whitelist|pause|deactivat|preventing|unblock|(?:you|youre|youare|currently|seemtobe)using|itlookslike|is(?:on|enabled|active)|we(?:ve)?noticed|desactiv|deaktivier/;
+  const support=/relyonads|ads(?:help|keep|support)|support(?:us|our|this)|free(?:access|content)|continue(?:reading|without|to(?:site|article))|access(?:our|this)content/;
+  function wallText(el) {
+    // Work only on a bounded, already visible panel. Include labels for
+    // image buttons, and join words split between spans or invisible marks.
+    let s=excerpt(el,1600);
+    const labels=el.querySelectorAll('button,[role=button],img[alt],[aria-label]');
+    for (let i=0;i<Math.min(labels.length,12);i++)
+      s+=' '+(labels[i].getAttribute('aria-label') || labels[i].getAttribute('alt') || '').slice(0,100);
+    return s;
+  }
+  function disablePrompt(text) {
+    const s=text.normalize('NFKD').toLowerCase().replace(/[^a-z]/g,'');
+    return anti.test(s) && (request.test(s) || support.test(s) || /(?:youare|youre)blockingads/.test(s)) ||
+      /(?:please|continueby|to(?:continue|read))allow(?:our|the)?ads|allowads(?:onthissite|tocontinue)|allowadsonour(?:site|website)/.test(s) ||
+      /(?:allow|enable|unblock)(?:our|the)?ads/.test(s) && support.test(s);
+  }
   const backdrop='.modal-backdrop,.overlay-backdrop,.modal-overlay,.scrim,[data-backdrop]';
   const lock=/^(?:hidden|clip)$/;
   function label(el) {
@@ -136,7 +161,7 @@
     const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
     let text='';
     for (let n,i=0;i<56 && text.length<limit && (n=walker.nextNode());i++) {
-      if (!n.parentElement.closest('script,style,noscript,template,textarea,[contenteditable],input,[hidden]'))
+      if (!n.parentElement?.closest('script,style,noscript,template,textarea,[contenteditable],input,[hidden]'))
         text+=' '+n.data.slice(0,limit-text.length);
     }
     return text.replace(/\s+/g,' ').trim();
@@ -249,14 +274,31 @@
     }
     // Style changes only target the selected node. Reused feed cards and
     // newly populated ad containers get their original inline style back.
-    const hidden=new WeakMap();
+    const hidden=new WeakMap(),reopened=new WeakMap();
     function hide(el,kind) {
+      const wall=kind==='compatibility';
       if (hidden.has(el) || !el.isConnected || el.matches('body,html,main,[role=main]') ||
-          el.closest(skip) || el.contains(document.activeElement) &&
+          el.closest(wall?protectedUI:skip) || el.contains(document.activeElement) && !wall &&
           !(el.matches('dialog[open]') &&
             !document.activeElement.matches('input,textarea,select,[contenteditable]'))) return false;
       hidden.set(el,{kind,value:el.style.getPropertyValue('display'),priority:el.style.getPropertyPriority('display')});
       el.style.setProperty('display','none','important');
+      if (wall) {
+        // Catch a provider reopening the same portal. Observe only that
+        // node, stop on reuse and bound the work even if scripts fight CSS.
+        const watch=new MutationObserver(()=>{
+          if (hidden.get(el)?.kind!==kind) return watch.disconnect();
+          if (el.style.display==='none' && el.style.getPropertyPriority('display')==='important' &&
+              !el.matches('dialog[open]')) return;
+          const attempts=reopened.get(el) || 0;
+          if (attempts>=4) return watch.disconnect();
+          reopened.set(el,attempts+1);
+          restore(el);
+          add(el);schedule();
+        });
+        watch.observe(el,{attributes:true,attributeFilter:['style','open']});
+        hidden.get(el).watch=watch;
+      }
       if (el.matches('dialog[open]')) el.close();
       if (el.matches(':popover-open')) el.hidePopover();
       if (kind!=='shade') notify(kind);
@@ -265,6 +307,7 @@
     function restore(el) {
       const entry=hidden.get(el);
       if (!entry) return;
+      entry.watch?.disconnect();
       hidden.delete(el);
       if (el.style.display==='none' && el.style.getPropertyPriority('display')==='important') {
         if (entry.value) el.style.setProperty('display',entry.value,entry.priority);
@@ -273,15 +316,22 @@
     }
     const flow=new Map();
     function restoreFlow() {
-      for (const [el,[val,priority]] of flow) {
-        if (el.style.overflowY==='auto' && el.style.getPropertyPriority('overflow-y')==='important') {
-          if (val) el.style.setProperty('overflow-y',val,priority);
-          else el.style.removeProperty('overflow-y');
+      for (const [el,properties] of flow) {
+        for (const [key,[val,priority,replacement]] of properties) {
+          if (el.style.getPropertyValue(key)!==replacement || el.style.getPropertyPriority(key)!=='important') continue;
+          if (val) el.style.setProperty(key,val,priority);
+          else el.style.removeProperty(key);
         }
       }
       flow.clear();
     }
-    function unblock(el) {
+    function release(el,key,value) {
+      if (!flow.has(el)) flow.set(el,new Map());
+      const fields=flow.get(el);
+      if (!fields.has(key)) fields.set(key,[el.style.getPropertyValue(key),el.style.getPropertyPriority(key),value]);
+      el.style.setProperty(key,value,'important');
+    }
+    function unblock(el,wall=false) {
       for (const panel of document.querySelectorAll(modal+',[role=alertdialog]'))
         if (visible(panel)) return;
       if (el.parentElement) for (const other of el.parentElement.children) {
@@ -290,20 +340,80 @@
         hide(other,'shade');
       }
       for (const root of [document.documentElement,document.body]) if (root && lock.test(getComputedStyle(root).overflowY)) {
-        if (!flow.has(root)) flow.set(root,[root.style.getPropertyValue('overflow-y'),root.style.getPropertyPriority('overflow-y')]);
-        root.style.setProperty('overflow-y','auto','important');
+        release(root,'overflow-y','auto');
+      }
+      if (wall && document.body) {
+        const body=document.body, css=getComputedStyle(body);
+        if (css.position==='fixed' && body.scrollHeight>innerHeight) {
+          const y=-parseFloat(css.top);
+          release(body,'position','static');
+          if (y>0) window.scrollTo(0,y);
+        }
+        for (const region of document.querySelectorAll('main[inert],article[inert],[role=main][inert]'))
+          if (!region.contains(el) && !region.closest('[hidden],[aria-hidden=true]')) region.removeAttribute('inert');
       }
     }
+    // Providers may insert a nameless portal after load. Geometry selects
+    // candidates only. Never dismiss on size, button count or a vendor alone.
+    const candidates=new WeakSet(),shadowPanels=new WeakSet();
+    function portal(el) {
+      return cfg.compatibility && (el.parentElement===document.body && el.matches('div,aside,section,span,ins') ||
+        el.matches('[role=alertdialog]') || el.hasAttribute('style') && el.style.position==='fixed' ||
+        candidates.has(el) || !!el.shadowRoot);
+    }
+    // A CSS-positioned panel can be buried under an arbitrary number of
+    // portal wrappers. Only follow a short chain on a relevant heading/CTA.
+    function heading(el) {
+      return /^(?:h[1-4]|button)$/.test(el.localName) || el.getAttribute('role')==='heading';
+    }
+    function nearWall(el) {
+      if (el.closest(protectedUI)) return;
+      const text=excerpt(el,180)+' '+(el.getAttribute('aria-label') || '');
+      if (!/ad[\s-]*blo|block(?:ing|ed)? (?:the )?ads|allow ads|disable|support (us|our)|werbeblocker|bloque(?:ur|ador)/i.test(text)) return;
+      for (let p=el.parentElement,n=0;p && p!==document.body && n<6;n++,p=p.parentElement) {
+        if (p.matches(article)) break;
+        if (candidates.has(p) || wall(p)) break;
+      }
+    }
+    function wall(el) {
+      if (!cfg.compatibility || el.closest(protectedUI) || el.matches('body,html,'+article)) return false;
+      const panel=el.shadowRoot || el;
+      const dialog=el.matches(wallUI);
+      if (!dialog && !['fixed','absolute','sticky'].includes(getComputedStyle(el).position)) return false;
+      if (panel.querySelector(article)) return false;
+      candidates.add(el);
+      if (el.shadowRoot && !shadowPanels.has(panel)) {
+        shadowPanels.add(panel);
+        new MutationObserver(()=>{add(el);schedule();}).observe(panel,{childList:true,subtree:true});
+      }
+      if (!visible(el) || performance.now()<clicked ||
+          panel.querySelector(credential+',form,input:not([type=hidden]),iframe,video,audio')) return false;
+      const text=wallText(panel), name=label(el);
+      if (account.test(text) || cookie.test(text) || notice.test(name) ||
+          /captcha|challenge|security check|verify (?:you|human)|privacy settings|payment|billing/i.test(name+' '+text) ||
+          !disablePrompt(text)) return false;
+      if (!dialog && !named(el) && !el.matches(prompts)) {
+        const r=el.getBoundingClientRect();
+        if (r.width<Math.min(innerWidth*.65,240) || r.height<60 || r.bottom<0 || r.top>innerHeight ||
+            !panel.querySelector('button,[role=button],a[href],h1,h2,h3,[role=heading]') &&
+            (r.width<innerWidth*.8 || r.height<innerHeight*.6)) return false;
+      }
+      if (!hide(el,'compatibility')) return false;
+      unblock(el,true);
+      return true;
+    }
     function popup(el) {
-      if (el.matches('body,html,main,article,[role=main]') || el.closest(skip) ||
-          el.querySelector('main,[role=main],article,[data-zap-reader]')) return;
       if (hidden.has(el)) {
-        if (el.querySelector(credential) || account.test(label(el)+' '+excerpt(el,250))) {
+        if (el.querySelector(credential) || account.test(label(el)+' '+excerpt(el,250)) ||
+            hidden.get(el).kind==='compatibility' && !disablePrompt(wallText(el.shadowRoot || el))) {
           restore(el);
           restoreFlow();
-        }
-        return;
+        } else return;
       }
+      if (wall(el)) return;
+      if (el.matches('body,html,main,article,[role=main]') || el.closest(skip) ||
+          el.querySelector('main,[role=main],article,[data-zap-reader]')) return;
+      if (!named(el) && !el.matches(prompts)) return;
       if (!visible(el)) return;
       const name=label(el), mode=getComputedStyle(el).position;
       if (!el.matches(modal) && !['fixed','sticky','absolute'].includes(mode) &&
@@ -324,24 +434,62 @@
           account.test(both) || el.querySelector('iframe,input:not([type=email]):not([type=hidden])')) return;
       const mailing=/newsletter|mailing list|email updates|news in your inbox|sign up for (?:our )?emails/i.test(both);
       if (!mailing && el.querySelector('form,input')) return;
-      const block=cfg.compatibility && anti.test(both) && blockRequest.test(both) &&
-        document.querySelector('article,main,[role=main],[itemprop~=articleBody]');
       const float=cfg.floating && /floating[-_ ](?:player|video)|sticky[-_ ](?:video|player)|video[-_ ]dock/i.test(name);
       const video=float && el.querySelector('video');
       if (video && (!player(video) || manualVideo.has(video) || interaction>performance.now())) return;
-      if (block || cfg.annoyances && (
+      if (cfg.annoyances && (
           cfg.newsletters && mailing ||
           cfg.prompts && /push[-_ ]?(?:notifications?|prompt)|(?:allow|enable|turn on|receive|send you|get) (?:desktop |browser |our )?notifications?|onesignal[-_ ]slidedown/i.test(both) ||
           cfg.social && /share[-_ ](?:wall|gate)|share (?:this |to |on ).{0,40}(?:continue|unlock|read)|follow us on (?:facebook|instagram|social)/i.test(both) ||
           cfg.banners && /smart[-_ ]?(?:app[-_ ]?)?banner|(?:get|install|open|download|try|continue in) (?:our |the |in )?app\b|open in (?:the )?app|promo[-_ ](?:banner|popup|modal)|exit[-_ ]intent|spin (?:the wheel|to win)|(?:offer|sale|deal) ends in/i.test(both) ||
           video)) {
-        if (hide(el,block?'compatibility':'annoyances')) {
+        if (hide(el,'annoyances')) {
           if (video && !video.paused) video.pause();
           unblock(el);
         }
       }
     }
 
+    const frameLabel=/^(?:ad|advertisement|advertising|ad frame|sponsored content|anzeige|publicité|publicidad|pubblicità|publicidade|advertentie|広告|广告|廣告)$/iu;
+    function adFrame(el) {
+      return el.localName==='iframe' && ['title','aria-label'].some(k=>frameLabel.test(el.getAttribute(k)?.trim() || ''));
+    }
+    function badge(el) {
+      return el.matches('.ad-label,.advertisement-label,[data-ad-label],small') &&
+        !el.firstElementChild && el.firstChild?.length<=24 && unitBadge.test(el.textContent.trim());
+    }
+    function placement(el) {
+      const frame=adFrame(el);
+      const marked=badge(el);
+      if (frame || el.matches(adUnits)) {
+        if (el.matches('main,article,body,html,[role=main],form,button') || el.closest(skip) ||
+            el.querySelector(article+',form,h1,h2,textarea,input,select,[contenteditable]')) {
+          if (hidden.get(el)?.kind==='placement') restore(el);
+          return;
+        }
+        if (frame || el.matches('img,iframe,ins') || el.querySelector('iframe,img,video,canvas,object,embed')) {
+          hide(el,'placement');
+          repair(el);
+        }
+      } else if (hidden.get(el)?.kind==='placement') restore(el);
+      if (!frame && !marked) return;
+      // A blank or inline ad frame has no URL for network filtering. Many
+      // slots also contain a separate fallback image on the publisher's CDN.
+      let owner=el.parentElement;
+      for (let n=0;owner && n<3;n++,owner=owner.parentElement) {
+        if (!owner.matches('div,aside,section,ins,span') || owner.childElementCount>10 ||
+            owner.querySelector(article+',form,h1,h2,h3,p,figure,video,button,input,[contenteditable]')) break;
+        if (!marked && !slotWrapper.test(label(owner)) && !owner.matches(adUnits) &&
+            !/(?:^|[\s_-])(?:leaderboard|billboard|mrec|mpu|skyscraper|adhesion)(?:$|[\s_-])/i.test(label(owner))) continue;
+        const caption=excerpt(owner,100);
+        if (caption && !spacerLabel.test(caption) && !unitBadge.test(caption)) break;
+        if (marked && !owner.querySelector('iframe,a[href] img,canvas')) continue;
+        if ([...owner.querySelectorAll('iframe')].some(f=>!adFrame(f))) break;
+        hide(owner,'placement');
+        repair(owner);
+        break;
+      }
+    }
     function repair(slot) {
       // Only collapse a dedicated empty spacer around a known vanished
       // placement. A sibling link, button, photo or editorial text wins.
@@ -392,21 +540,26 @@
     function potential(el) {
       if (!(el instanceof HTMLElement)) return false;
       const tag=el.localName;
-      if (tag==='article' || tag==='dialog' || tag==='amp-ad' || tag==='shreddit-ad-post' ||
+      if (tag==='article' || tag==='dialog' || tag==='amp-ad' || tag==='shreddit-ad-post' || tag==='iframe' ||
+          cfg.sponsored && (tag==='small' || el.className==='ad-label' || el.className==='advertisement-label') ||
+          cfg.compatibility && (el.parentElement===document.body || el.hasAttribute('style') && el.style.position==='fixed' ||
+            el.shadowRoot || heading(el) || candidates.has(el)) ||
           tag==='img' && el.loading==='lazy' || hidden.has(el)) return true;
       if (!el.hasAttributes()) return false;
       const cls=el.className, id=el.id;
-      if (panels && named(el) || dynamicName.test(cls) || dynamicName.test(id)) return true;
+      if (panels && named(el) || dynamicName.test(cls) || dynamicName.test(id) || adName.test(cls) || adName.test(id)) return true;
       if (el.attributes.length<=(cls ? 1 : 0)+(id ? 1 : 0)) return false;
-      return el.getAttributeNames().some(k=>attributeName.test(k));
+      return el.getAttributeNames().some(k=>attributeName.test(k) || adAttr.test(k));
     }
     function review(el) {
       if (!el.isConnected || protectedPage() || el.closest('[data-zap-reader]')) return;
       const previous=hidden.get(el)?.kind;
+      if (cfg.compatibility && heading(el)) nearWall(el);
       if (previous==='layout' || previous==='sponsored' && !el.matches(promotions)) restore(el);
       if (cfg.sponsored && el.matches(promotions)) sponsor(el);
+      if (cfg.sponsored && (el.localName==='iframe' || previous==='placement' || el.matches(adUnits) || badge(el))) placement(el);
       if (cfg.layout && el.matches(slots)) repair(el);
-      if (panels && (named(el) || el.matches(prompts))) popup(el);
+      if (panels && (named(el) || el.matches(prompts) || previous==='compatibility' || portal(el))) popup(el);
       if (cfg.pixels && el.matches('img[loading=lazy][src]') &&
           /^(?:0|1)$/.test(el.getAttribute('width')) && /^(?:0|1)$/.test(el.getAttribute('height')) &&
           /\/(?:tracking[-_]pixel|tracking[-_]beacon|open[-_]pixel|email[-_]open|track[-_]open)\.(?:gif|png)(?:[?#]|$)/i.test(el.src) &&
@@ -456,10 +609,16 @@
           if (potential(el)) add(el);
         } else {
           if (el instanceof HTMLElement && el!==document.body && el!==document.documentElement) {
-            if (hidden.has(el) || el.matches(modal+',.modal,.popup,'+feed)) add(el);
+            if (hidden.has(el) || candidates.has(el) || el.matches(wallUI+',.modal,.popup,'+feed) ||
+                cfg.sponsored && el.matches(adUnits)) add(el);
             else if (el.localName==='span' || el.localName==='strong' || el.localName==='button') {
               const card=el.closest(feed+','+modal+',.modal,.popup');
               if (card) add(card);
+            }
+            if (cfg.compatibility) {
+              let p=el.parentElement;
+              for (let i=0;i<5 && p && p!==document.body;i++,p=p.parentElement)
+                if (candidates.has(p) || hidden.get(p)?.kind==='compatibility') {add(p);break;}
             }
           }
           for (const child of rec.addedNodes) {
@@ -473,7 +632,7 @@
     });
     function init() {
       observer.observe(document,{subtree:true,childList:true,attributes:true,
-        attributeFilter:['class','open','role','aria-modal','hidden','data-sponsored','data-promoted','aria-label','data-advertisement','data-ad-type','data-text-ad']});
+        attributeFilter:['class','open','role','aria-modal','hidden','data-sponsored','data-promoted','aria-label','title','data-advertisement','data-ad-type','data-text-ad','data-freestar-ad','data-ad-position']});
       queue.add(document);
       schedule();
     }
@@ -481,7 +640,7 @@
     else init();
     document.addEventListener('visibilitychange',schedule);
     function reveal(ev) {
-      if (ev.target instanceof HTMLElement && (named(ev.target) || ev.target.matches(prompts))) {
+      if (ev.target instanceof HTMLElement && (named(ev.target) || ev.target.matches(prompts) || portal(ev.target))) {
         add(ev.target);
         schedule();
       }

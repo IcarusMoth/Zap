@@ -16,17 +16,17 @@ NOTES = """## One-time setup for iPhone and iPad
 
 Install [sing-box MT](https://apps.apple.com/us/app/sing-box-mt/id6785326793). In **Profiles → + → Create Manually**, choose **Remote**. Paste one address and enable **Auto Update** with a 60-minute interval.
 
-**Zap**
+**Zap** includes Maximum ad filtering and exact phishing and malware hostnames.
 
 `https://github.com/IcarusMoth/Zap/releases/download/zap-ios/Zap.json`
 
-**Zap Light**
+**Zap Light** uses the smaller ad list.
 
 `https://github.com/IcarusMoth/Zap/releases/download/zap-ios/Zap-Light.json`
 
 Select the new profile, leave **Include All Networks** off and connect. Remote updates can change the VPN configuration. Only subscribe if you trust this repository. Previous local profiles need a one-time replacement.
 
-[Setup, QR codes and troubleshooting](https://github.com/IcarusMoth/Zap/blob/main/mobile/profiles/README.md) · [List attribution](https://github.com/IcarusMoth/Zap/blob/main/shared/NOTICE.txt)
+[Setup, QR codes and troubleshooting](https://github.com/IcarusMoth/Zap/blob/main/mobile/profiles/README.md) · [List attribution](https://github.com/IcarusMoth/Zap/releases/download/zap-ios/NOTICE.txt)
 
 The profiles use the device's VPN slot and existing DNS resolver. The active profile checks for list changes every 12 hours. iOS can delay checks. No Apple developer membership or hosted DNS server is needed.
 """

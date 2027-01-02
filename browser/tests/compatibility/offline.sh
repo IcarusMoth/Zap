@@ -30,6 +30,7 @@ run_suite 'Streaming session renewal' node browser/tests/playback-session.mjs
 run_suite 'Streaming rule scope' python3 -B browser/tests/streaming-rules.py
 run_suite 'Chromium media controls' node browser/tests/media-chromium.cjs
 run_suite 'Chromium web protections' node browser/tests/web-protection.cjs
+run_suite 'Late ad notices and inline ad placements' node browser/tests/placements.cjs
 run_suite 'Chromium toolbar, diagnostics and picker' node browser/tests/settings-chromium.cjs
 run_suite 'Chromium player integration' node browser/tests/youtube-chromium.cjs
 run_suite 'Chromium reader layouts' node browser/tests/articles-chromium.cjs

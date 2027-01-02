@@ -1,0 +1,11 @@
+:root{font-size:15px}
+body{width:min(100vw,390px);min-width:0;padding:16px}
+.row>button,#controls .buttons button,button{font-size:14px;min-width:54px;min-height:44px;touch-action:manipulation}
+#controls summary{padding:14px 0;font-size:15px}
+#controls .row{gap:12px}
+#controls p,p,code{font-size:13px}
+#sponsors{padding-top:0;margin-top:12px}
+#sponsors .row{border-top:0}
+#sponsors [aria-checked=true]{color:#111;background:#fafafa;border-color:#fafafa}
+#sponsors p{margin:4px 0 10px}
+#credits{white-space:pre-line;overflow-wrap:anywhere;font-size:12px;color:#ccc}

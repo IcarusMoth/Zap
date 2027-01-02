@@ -1,8 +1,10 @@
-# Zap 0.8.0
+# Zap 0.8.1
 
 Zap blocks ad requests in desktop apps and browsers. It includes Live DNS, manual element selection, browser filtering and optional YouTube sponsorship skipping.
 
-[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.8.0/Zap-0.8.0-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.8.0/Zap-0.8.0-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
+On permitted websites, Zap checks for requests to disable blocking, including late overlays without standard dialog labels. It also hides labeled inline ad frames and matching fallback banners. Page cleanup does not click an allow button or change your blocking settings. Unlabeled ads that look like ordinary content may remain.
+
+[Universal Mac installer](https://github.com/IcarusMoth/Zap/releases/download/v0.8.1/Zap-0.8.1-macOS-Universal.pkg) · [Windows x64 installer](https://github.com/IcarusMoth/Zap/releases/download/v0.8.1/Zap-0.8.1-Windows-x64-Setup.exe) · [All releases](https://github.com/IcarusMoth/Zap/releases)
 
 Both installers include the desktop app and add-ons for Chrome, Edge and Firefox Developer Edition. The Mac package also includes Zap for Safari. Neither installer has a commercial platform signature. The Mac desktop app uses a dedicated self-signed Zap certificate. It has no Apple notarization. Enable protection and grant browser permissions after installation.
 
@@ -15,9 +17,13 @@ Both installers include the desktop app and add-ons for Chrome, Edge and Firefox
 
 [Download Zap for Android 13 or later](https://github.com/IcarusMoth/Zap/releases/download/zap-android/Zap-Android.apk) and follow the [one-time setup](mobile/android/README.md). Zap filters DNS on the device and checks GitHub automatically for signed app and blocklist updates.
 
+The [Firefox for Android preview](mobile/firefox-android/README.md) adds page cleanup, a touch picker, a reader and media controls. The unsigned preview runs temporarily with Mozilla’s developer tools.
+
 ## iPhone and iPad
 
 [Set up automatic DNS filtering](mobile/profiles/README.md) with the free sing-box MT app. The remote profiles and blocklists update through GitHub.
+
+The [Safari preview for iOS and iPadOS](mobile/safari-ios/README.md) adds a Safari content blocker, page cleanup, a touch picker, a reader and media controls. Free installation requires Xcode on a Mac and weekly renewal. The DNS profiles work independently.
 
 ## Desktop updates
 

@@ -16,7 +16,7 @@ public final class ZapVpn extends VpnService {
     static volatile ZapVpn current;
     static volatile String error;
     volatile boolean active, privateDns;
-    volatile long blocked, version;
+    volatile long requests, blocked, malicious, custom, version;
     private HandlerThread thread;
     private Handler io;
     private RulesStore store;
@@ -26,7 +26,7 @@ public final class ZapVpn extends VpnService {
     private volatile boolean closed;
     private volatile Network physical;
     boolean online() { return physical != null; }
-    private DomainRules rules;
+    volatile DomainRules rules;
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
     private final Set<Lookup> pending = new HashSet<>();
     private final byte[] buffer = new byte[DnsPacket.MTU];
@@ -144,7 +144,8 @@ public final class ZapVpn extends VpnService {
             if (count <= 0) { fail("The VPN connection ended."); return 0; }
             DnsPacket p = DnsPacket.parse(buffer,count);
             if (p != null) {
-                if (rules.blocks(p.host)) { blocked++; send(p.blocked()); }
+                requests++;
+                if (block(p)) return MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT;
                 else if (physical == null || pending.size() >= 96) send(p.failed());
                 else new Lookup(p,physical).start();
             }
@@ -154,6 +155,17 @@ public final class ZapVpn extends VpnService {
             }
         } catch (Exception e) { fail("DNS filtering stopped. Try again."); return 0; }
         return MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT;
+    }
+
+    // Session totals only. Hostnames are never written to a history or log.
+    private boolean block(DnsPacket packet) {
+        int reason = rules.decision(packet.host);
+        if (reason < DomainRules.CUSTOM) return false;
+        blocked++;
+        if (reason == DomainRules.THREAT) malicious++;
+        if (reason == DomainRules.CUSTOM) custom++;
+        send(packet.blocked());
+        return true;
     }
 
     private void send(byte[] bytes) {
@@ -197,7 +209,7 @@ public final class ZapVpn extends VpnService {
                 if (++failures >= 12) fail("DNS isn’t responding. Stopped to restore normal networking.");
             } else {
                 failures = 0;
-                send(rules.blocks(packet.host) ? packet.blocked() : response);
+                if (!block(packet)) send(response);
             }
         }
     }

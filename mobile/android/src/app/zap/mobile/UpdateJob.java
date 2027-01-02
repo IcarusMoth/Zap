@@ -8,11 +8,11 @@ import android.os.Handler;
 import java.io.File;
 import java.util.concurrent.*;
 
-/** One persisted job for both feeds, also checked when Zap starts. No polling loop or wake lock. */
+/** One persisted job for all feeds, also checked when Zap starts. No polling loop or wake lock. */
 public final class UpdateJob extends JobService {
     static final String AUTO = "appAuto", CHECKED = "appChecked", AVAILABLE = "appAvailable",
-        APP_ERROR = "appError", FILTER_ERROR = "filterError", HIGH = "appHigh";
-    private static final String LAST_APP = "appAttempt", LAST_FILTER = "filterAttempt";
+        APP_ERROR = "appError", FILTER_ERROR = "filterError", HIGH = "appHigh", WEB_ERROR = "webError";
+    private static final String LAST_APP = "appAttempt", LAST_FILTER = "filterAttempt", LAST_WEB = "webAttempt";
     private static final int JOB_ID = 31;
     private static final ExecutorService work = Executors.newSingleThreadExecutor();
     static volatile boolean checkingApp, checkingFilters, scheduleFailed;
@@ -50,7 +50,7 @@ public final class UpdateJob extends JobService {
         Context app = context.getApplicationContext();
         work.execute(() -> {
             if (appUpdate) updateApp(app, store.prefs, false);
-            else updateFilters(store);
+            else updateFilters(store,true,true);
         });
     }
 
@@ -82,25 +82,44 @@ public final class UpdateJob extends JobService {
         RulesStore store = new RulesStore(app);
         SharedPreferences prefs = store.prefs;
         long now = RulesStore.now();
-        if (UpdatePolicy.due(prefs.getBoolean(RulesStore.AUTO,true),now,
-                prefs.getLong(RulesStore.CHECKED,0), prefs.getLong(LAST_FILTER,0),UpdatePolicy.FILTER_INTERVAL))
-            updateFilters(store);
+        boolean auto = prefs.getBoolean(RulesStore.AUTO,true);
+        boolean filters = UpdatePolicy.due(auto,now,prefs.getLong(RulesStore.CHECKED,0),
+                prefs.getLong(LAST_FILTER,0),UpdatePolicy.FILTER_INTERVAL);
+        boolean web = UpdatePolicy.due(auto && prefs.getBoolean(RulesStore.THREATS,true),now,
+                prefs.getLong(RulesStore.WEB_CHECKED,0),prefs.getLong(LAST_WEB,0),UpdatePolicy.FILTER_INTERVAL);
+        if (filters || web) updateFilters(store,filters,web);
         if (!Thread.currentThread().isInterrupted() && UpdatePolicy.due(prefs.getBoolean(AUTO,true),now,
                 prefs.getLong(CHECKED,0), prefs.getLong(LAST_APP,0),UpdatePolicy.APP_INTERVAL))
             updateApp(app, prefs, true);
     }
 
-    private static void updateFilters(RulesStore store) {
+    private static void updateFilters(RulesStore store, boolean filters, boolean web) {
         checkingFilters = true;
-        store.prefs.edit().putLong(LAST_FILTER,RulesStore.now()).apply();
+        boolean changed = false;
         try {
-            store.load(true);
-            store.prefs.edit().remove(FILTER_ERROR).apply();
-            // Reload with the latest user exceptions, including edits made during a download.
+            if (filters) {
+                store.prefs.edit().putLong(LAST_FILTER,RulesStore.now()).apply();
+                try {
+                    store.load(true);
+                    store.prefs.edit().remove(FILTER_ERROR).apply();
+                    changed = true;
+                } catch (Exception failure) {
+                    store.prefs.edit().putBoolean(FILTER_ERROR,true).apply();
+                }
+            }
+            if (web && store.prefs.getBoolean(RulesStore.THREATS,true) && !Thread.currentThread().isInterrupted()) {
+                store.prefs.edit().putLong(LAST_WEB,RulesStore.now()).apply();
+                try {
+                    store.refreshWeb();
+                    store.prefs.edit().remove(WEB_ERROR).apply();
+                    changed = true;
+                } catch (Exception failure) {
+                    store.prefs.edit().putBoolean(WEB_ERROR,true).apply();
+                }
+            }
+            // Reload once and include any user edits made while downloading.
             ZapVpn running = ZapVpn.current;
-            if (running != null) running.reload();
-        } catch (Exception failure) {
-            store.prefs.edit().putBoolean(FILTER_ERROR,true).apply();
+            if (running != null && changed) running.reload();
         } finally { checkingFilters = false; }
     }
 

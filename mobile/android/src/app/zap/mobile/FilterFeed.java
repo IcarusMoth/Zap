@@ -29,14 +29,18 @@ final class FilterFeed {
         if (!ok) throw new IOException("Invalid filter release");
     }
 
-    FilterFeed(byte[] envelope, long now, long floor) throws Exception {
-        require(envelope.length <= MAX_META);
+    static byte[] verify(byte[] envelope, int maxBytes) throws Exception {
+        require(envelope.length <= maxBytes);
         Matcher outer = ENVELOPE.matcher(new String(envelope, StandardCharsets.US_ASCII));
         require(outer.matches());
         Base64.Decoder b64 = Base64.getDecoder();
         byte[] payload = b64.decode(outer.group(1));
         require(Publisher.signed(KEY,payload,b64.decode(outer.group(2))));
-        Matcher doc = PAYLOAD.matcher(new String(payload, StandardCharsets.US_ASCII));
+        return payload;
+    }
+
+    FilterFeed(byte[] envelope, long now, long floor) throws Exception {
+        Matcher doc = PAYLOAD.matcher(new String(verify(envelope,MAX_META), StandardCharsets.US_ASCII));
         require(doc.matches() && doc.group(1).equals(doc.group(2)));
         version = Long.parseLong(doc.group(1));
         length = Integer.parseInt(doc.group(3));
@@ -82,7 +86,7 @@ final class FilterFeed {
         return lines >= minimum && lines <= 100000 && data[data.length - 1] == '\n';
     }
 
-    private static byte[] download(String name, int limit) throws IOException {
+    static byte[] download(String name, int limit) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ReleaseDownload.get(ROOT, name, limit, out);
         return out.toByteArray();
@@ -105,6 +109,32 @@ final class FilterFeed {
         }
     }
 
+    static Pack recover(File file, long now, long floor, Set<String> allow, Set<String> block) throws Exception {
+        try { return cached(file,now,floor,allow,block); }
+        catch (Exception damaged) { return cached(backup(file),now,floor,allow,block); }
+    }
+
+    static File backup(File file) { return new File(file.getParentFile(),file.getName()+".bak"); }
+
+    // Keep a second copy of the same verified release. Neither copy is ever
+    // trusted on disk, and recovery never relaxes age or rollback checks.
+    static void save(File file, byte[]... parts) throws IOException {
+        File temp = File.createTempFile("zap", ".part", file.getParentFile());
+        try {
+            try (FileOutputStream out = new FileOutputStream(temp)) {
+                for (byte[] part : parts) out.write(part);
+                out.getFD().sync();
+            }
+            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally { temp.delete(); }
+    }
+
+    static void saveBoth(File file, byte[]... parts) throws IOException {
+        save(file,parts);
+        try { save(backup(file),parts); }
+        catch (IOException ignored) { /* A backup is optional on low storage. */ }
+    }
+
     static Pack refresh(File file, long now, long floor, Set<String> allow, Set<String> block) throws Exception {
         byte[] meta = download("Zap-filters.json", MAX_META);
         FilterFeed feed = new FilterFeed(meta, now, floor);
@@ -120,15 +150,8 @@ final class FilterFeed {
                         Set<String> allow, Set<String> block) throws Exception {
         FilterFeed feed = new FilterFeed(meta, now, floor);
         DomainRules rules = feed.unpack(zip, allow, block);
-        File temp = File.createTempFile("zap", ".part", file.getParentFile());
-        try {
-            try (DataOutputStream out = new DataOutputStream(new FileOutputStream(temp))) {
-                out.writeInt(meta.length);
-                out.write(meta);
-                out.write(zip);
-            }
-            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally { temp.delete(); }
+        byte[] size = java.nio.ByteBuffer.allocate(4).putInt(meta.length).array();
+        saveBoth(file, size, meta, zip);
         return new Pack(rules,feed.version);
     }
 }

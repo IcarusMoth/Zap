@@ -1,0 +1,16 @@
+// All three targets must use the same signing team and base identifier.
+// Personal overrides are optional and live in a Git-ignored directory.
+ZAP_BASE_ID = personal.zap.mobile
+#include? "build/Personal.xcconfig"
+
+CODE_SIGN_STYLE = Automatic
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+SUPPORTS_MACCATALYST = NO
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+TARGETED_DEVICE_FAMILY = 1,2
+SWIFT_VERSION = 5.0
+MARKETING_VERSION = 0.8.1
+CURRENT_PROJECT_VERSION = 82
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+ENABLE_PREVIEWS = NO

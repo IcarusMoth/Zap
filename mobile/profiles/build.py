@@ -35,14 +35,11 @@ def snapshot():
     return files
 
 
-def verified_feed(folder):
-    """Verify the same data-only artifact that desktop and Android updates consume."""
-    manifest = folder / "Zap-filters.json"
-    archive = folder / "Zap-filters.zip"
-    require(manifest.stat().st_size <= 16384 and archive.stat().st_size <= 4_000_000,
-            "Oversized daily download")
+def signed_document(manifest, channel, limit):
+    require(manifest.stat().st_size <= limit, "Oversized daily manifest")
     envelope = json.loads(manifest.read_bytes())
     payload, signature = (base64.b64decode(envelope[k], validate=True) for k in ("Payload", "Signature"))
+    require(len(signature) == 64 and 0 < len(payload) <= 245_000, "Invalid signature or payload length")
     key, = re.findall(r'^const filtersPublicKey = "([a-f0-9]{64})"$',
                       (ROOT / "dns/release_keys.go").read_text("ascii"), re.M)
     with TemporaryDirectory() as temp:
@@ -58,9 +55,28 @@ def verified_feed(folder):
     doc = json.loads(payload)
     stamp = doc["Published"]
     now = int(time.time())
-    require(doc["Repository"] == "IcarusMoth/Zap" and doc["Channel"] == "filters" and doc["Schema"] == 1
+    require(doc["Repository"] == "IcarusMoth/Zap" and doc["Channel"] == channel and doc["Schema"] == 1
             and type(stamp) is int and doc["Version"] == str(stamp)
             and now - 10 * 86400 <= stamp <= now + 3600, "Unexpected or expired filter release")
+    return doc, payload
+
+
+def verified_web(folder):
+    """Only exact threat names cross from the browser feed to the DNS rules."""
+    doc, payload = signed_document(folder / "Zap-web.json", "web", 330_000)
+    # Share the desktop public-suffix and protected-service checks. Browser
+    # markers are validated with the document but must never become DNS rules.
+    subprocess.run(["go", "run", "-mod=readonly", HERE / "validate_web.go"],
+                   cwd=ROOT / "dns", input=payload, check=True, timeout=120)
+    print("Verified signed threat feed", doc["Published"], len(doc["Hosts"]), "exact names")
+    return doc
+
+
+def verified_feed(folder):
+    """Verify the same data-only artifact that desktop and Android updates consume."""
+    archive = folder / "Zap-filters.zip"
+    require(archive.stat().st_size <= 4_000_000, "Oversized daily download")
+    doc, _ = signed_document(folder / "Zap-filters.json", "filters", 16384)
     data = archive.read_bytes()
     require(doc["Files"] == {archive.name: {"Size": len(data), "SHA256": hashlib.sha256(data).hexdigest()}},
             "Filter ZIP does not match its signed manifest")
@@ -70,7 +86,7 @@ def verified_feed(folder):
                 sum(f.file_size for f in z.infolist()) <= 6_000_000, "Unexpected filter ZIP contents")
         files = {name: z.read(name) for name in z.namelist()}
     refresh_feed.validate(files)
-    print("Verified signed daily feed", stamp)
+    print("Verified signed daily feed", doc["Published"])
     return files
 
 
@@ -114,8 +130,10 @@ def profile(light=False):
     }
 
 
-def domains(files, light=False):
+def domains(files, light=False, threats=()):
     exact = set(files["expanded.txt" if light else "maximum.txt"].decode("ascii").splitlines())
+    if not light:
+        exact.update(threats)
     suffix = set() if light else set(files["suffixes.txt"].decode("ascii").splitlines())
     # A suffix also matches its apex. Exact-only names must never become suffixes.
     rule = {"domain": sorted(exact - suffix)}
@@ -124,12 +142,12 @@ def domains(files, light=False):
     return rule
 
 
-def compile_rules(engine, output, files):
+def compile_rules(engine, output, files, threats=()):
     with TemporaryDirectory() as temp:
         work = Path(temp)
         for light, name in enumerate(NAMES):
             target = output / (name + ".srs")
-            rules = domains(files, light)
+            rules = domains(files, light, threats)
             source = work / "rules.json"
             source.write_text(json.dumps({"version": 3, "rules": [rules]}), encoding="ascii")
             subprocess.run([engine, "rule-set", "compile", "-o", target, source], check=True, timeout=40)
@@ -141,12 +159,14 @@ def compile_rules(engine, output, files):
             print("Verified", name, "rule set", target.stat().st_size, "bytes")
 
 
-def build(output):
+def build(output, web=None):
     """The small local archive is for setup. Remote imports use the published URLs."""
     require(output.suffix == ".zip" and not output.is_symlink(), "Expected a .zip output path")
     items = {"NOTICE.txt": (SHARED / "NOTICE.txt").read_bytes(),
              "README.md": (HERE / "README.md").read_bytes(),
              "Setup.html": (HERE / "setup.html").read_bytes()}
+    if web:
+        items["NOTICE.txt"] += b"\nZap Maximum threat data\n\n" + web["Notice"].encode("utf-8")
     for light, name in enumerate(NAMES):
         items[name + ".json"] = (json.dumps(profile(light), indent=2) + "\n").encode("ascii")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -174,12 +194,13 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.feed and not args.sing_box:
         parser.error("--feed requires --sing-box")
+    web = verified_web(args.feed) if args.feed else None
     if args.sing_box:
         files = verified_feed(args.feed) if args.feed else snapshot()
         dest = args.output.parent
         dest.mkdir(parents=True, exist_ok=True)
-        compile_rules(args.sing_box, dest, files)
-    items = build(args.output)
+        compile_rules(args.sing_box, dest, files, web["Hosts"] if web else ())
+    items = build(args.output, web)
     if args.sing_box:
         for name, data in items.items():
             if name != "README.md":

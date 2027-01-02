@@ -14,12 +14,21 @@ Zap uses [Android’s VPN service](https://developer.android.com/develop/connect
 
 To stop protection, turn off Always-on VPN first, then tap **Stop protection**. To stop background checks, turn off both update switches. You can revoke Zap’s installation permission in Android’s **Install unknown apps** settings without stopping blocklist updates.
 
+## Filtering and privacy controls
+
+- **Malware and phishing** is on by default. Zap checks exact hostnames locally against up to 8,000 signed entries from the [web threat feed](https://github.com/IcarusMoth/Zap/releases/download/zap-filters/Zap-web.json). Reports come from The Block List Project and Phishing.Database. Both lists must report a host for inclusion. A threat match blocks the hostname across apps using the VPN. A hostname outside the list can still be unsafe.
+- **Fingerprinting hosts** is optional and starts off. It blocks four dedicated hostnames used by fingerprinting libraries. Some sign-in and fraud checks use these services. Shared script hosts remain available under this option.
+- **Check a hostname** tests the active DNS rules locally without contacting that site. Explicit **Website rules** take precedence. The main screen counts blocked DNS requests during the current VPN session. DNS caches and retries mean those counts can differ from visible ads.
+- **Local backup** saves a single copy of website rules and filtering switches on this device. Confirm before replacing, restoring or deleting the copy. Restore leaves update settings, download versions and VPN permission unchanged. Uninstalling Zap removes the backup.
+- Share a single web address to **Zap · Clean link** to review it without recognized tracking parameters. Only **Copy clean link** writes to the clipboard. Zap never opens shared links. It leaves ambiguous or sensitive links, including recognized login, checkout and signed download links, alone.
+- DNS filtering does not inspect page contents. Page overlays, cookie choices, script filtering and video skips need a compatible browser extension.
+
 ## Updates and privacy
 
 Zap checks when opened and when protection starts, then uses Android’s network-aware job scheduler. It checks for app releases about every 12 hours and blocklists about daily, including when protection is off. Battery, connectivity and Android background limits may delay checks. Force-stopping the app can pause them until you reopen it.
 
 - Zap downloads [Android releases](https://github.com/IcarusMoth/Zap/releases/tag/zap-android) over HTTPS. It verifies the signed update record, package name, newer version code, APK size, SHA-256 and installed signing certificate before submitting the update to Android. A separate offline key signs app metadata. Android may interrupt the VPN briefly during replacement. Zap requests a restart if protection was running and permission remains available.
-- The [daily filter feed](https://github.com/IcarusMoth/Zap/releases/tag/zap-filters) has its own verification key. Zap checks signature, age, version, archive digest and format before switching lists. A failed refresh preserves existing rules. On startup a damaged or expired cache falls back to the bundled lists. Both update types can also be requested manually.
+- The [daily filter feed](https://github.com/IcarusMoth/Zap/releases/tag/zap-filters) has its own verification key. Zap checks signature, age, version, archive digest and format before switching lists. A failed refresh preserves existing rules. The threat list updates independently under the same daily switch and expires after ten days, including during an active session. Turning off threat protection stops those downloads. Each feed keeps a recovery copy subject to the same checks. If both copies fail, ad filtering uses the bundled lists and threat filtering waits for fresh data. **Refresh filters** checks both enabled feeds manually.
 - GitHub receives the device’s IP address on download. Zap sends no browsing history, custom rules, account details or installation identifiers. Allowed DNS names are visible to the network resolver.
 - Zap handles UDP DNS requests over a single virtual IPv4 route, including queries for IPv6 records. It cannot filter apps using independent encrypted DNS, all custom Private DNS settings, or ads served alongside content on the same hostname. TCP retries for truncated DNS replies are unsupported. Streaming compatibility allows two playback hosts unless you block them explicitly.
 
@@ -34,7 +43,7 @@ bash mobile/android/tests/test-feed.sh
 bash mobile/android/build.sh
 ```
 
-The filter test downloads the current signed pack. For offline tests, pass a directory containing fresh `Zap-filters.json` and `Zap-filters.zip` files. Add `--online` as the second argument for the live Java client. The Android workflow tests an in-place upgrade on disposable Android 13 and 16 emulators. It signs test APKs and a test manifest with temporary keys and supplies fixtures in place of HTTP downloads. It has read-only access and no release keys.
+The filter test downloads both signed feeds. For offline tests, pass a directory containing fresh `Zap-filters.json`, `Zap-filters.zip` and `Zap-web.json` files. Add `--online` as the second argument for the live Java client. The Android workflow tests restoring local settings, loading both verified feeds and an in-place upgrade on disposable Android 13 and 16 emulators. It signs test APKs and a test manifest with temporary keys and supplies fixtures in place of HTTP downloads. It has read-only access and no release keys.
 
 ## Publishing an Android release
 

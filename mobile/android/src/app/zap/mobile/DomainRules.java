@@ -9,6 +9,10 @@ import java.util.Set;
 
 /** Immutable snapshot. Callers own the two streams and may close them after construction. */
 public final class DomainRules {
+    static final int PASS=0, EXCEPTION=1, CUSTOM=2, THREAT=3, FILTER=4, FINGERPRINT=5;
+    private final boolean fingerprinting;
+    private final HostList threats;
+    final long threatVersion;
     private final HostList exact;
     private final HostList suffixes;
     private final Set<String> allowed;
@@ -16,10 +20,27 @@ public final class DomainRules {
 
     public DomainRules(InputStream exact, InputStream suffixes, Set<String> allowed,
                        Set<String> denied) throws IOException {
+        fingerprinting = false;
+        threats = null;
+        threatVersion = 0;
         this.exact = new HostList(exact);
         this.suffixes = new HostList(suffixes);
         this.allowed = normalizedSet(allowed);
         this.denied = normalizedSet(denied);
+    }
+
+    DomainRules(DomainRules base, HostList threats, long version, boolean fingerprinting) {
+        this.fingerprinting = fingerprinting;
+        exact = base.exact;
+        suffixes = base.suffixes;
+        allowed = base.allowed;
+        denied = base.denied;
+        this.threats = threats;
+        threatVersion = version;
+    }
+
+    boolean threatsActive(long now) {
+        return threats != null && threatVersion >= now - 864000 && threatVersion <= now + 3600;
     }
 
     private static Set<String> normalizedSet(Set<String> raw) {
@@ -60,21 +81,37 @@ public final class DomainRules {
     }
 
     public boolean blocks(String host) {
+        return decision(host) >= CUSTOM;
+    }
+
+    int decision(String host) {
+        return decision(host, threats == null ? 0 : System.currentTimeMillis()/1000);
+    }
+
+    int decision(String host, long now) {
         String name = normalize(host);
-        if (name == null || allowed.contains(name)) return false;
-        if (denied.contains(name) || exact.contains(name, 0)) return true;
-        // Check suffixes only at label boundaries. No substrings or regex per query.
+        if (name == null) return PASS;
+        if (allowed.contains(name)) return EXCEPTION;
+        if (denied.contains(name)) return CUSTOM;
+        // Threat reports apply to the listed name only. A report about a tenant
+        // or hosted page must not block every app that shares the parent service.
+        if (threatsActive(now) && threats.contains(name, 0)) return THREAT;
+        // Only dedicated endpoints. DNS cannot distinguish a fingerprinting
+        // script from unrelated packages on a shared CDN.
+        if (fingerprinting && (name.equals("openfpcdn.io") || name.equals("fpjscdn.net") ||
+                name.equals("fpjs.io") || name.equals("cdn.fingerprintjs.com"))) return FINGERPRINT;
+        if (exact.contains(name, 0)) return FILTER;
         int start = 0;
         for (int dot = name.indexOf('.'); dot >= 0; dot = name.indexOf('.', start)) {
-            if (suffixes.contains(name, start)) return true;
+            if (suffixes.contains(name, start)) return FILTER;
             start = dot + 1;
         }
-        return false;
+        return PASS;
     }
 
     // The signed packs are sorted ASCII. Keep the original bytes and four bytes per
     // line instead of allocating over 100,000 String objects and hash table entries.
-    private static final class HostList {
+    static final class HostList {
         private final byte[] data;
         private final int[] starts;
 
