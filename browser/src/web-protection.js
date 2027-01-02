@@ -133,6 +133,18 @@
   const adName=/(?:^|\s)(?:google_ads_(?:iframe_|frame)|aswift_|ad-(?:leaderboard|rectangle|interstitial|adhesion|mrec|box|wrap|space)(?:\s|$))/i;
   const adAttr=/^data-(?:freestar-ad|fuse|ad-position|ad-unit-path|ad-client)$/;
   const unitBadge=/^(?:advertisement|advertising|anzeige|publicité|publicidad|pubblicità|publicidade|advertentie|広告|广告|廣告)$/iu;
+  const placementHint=/(?:^|[\s_-])(?:ads?|adunit|adslot|adcontainer|advert(?:ising|isement)?|dfp|gpt|sponsor(?:ed|ship)?|promoted|mrec|mpu|leaderboard|billboard)(?=$|[\s_-]|\d)/i;
+  const adToken=/(?:^|\s)(?:ads?|adunit|adslot|adcontainer|advert(?:ising|isement)?|dfp|gpt)(?:\s|$)/;
+  const commercial=/(?:^|\s)(?:sponsored|promoted|advertorial|paid (?:post|placement|content)|partner content)(?:\s|$)/;
+  const sponsorName=/(?:^|\s)(?:sponsor|sponsorship)(?:\s|$)/;
+  const positionToken=/(?:^|\s)(?:leaderboard|billboard|placeholder|rail|slot|banner|sticky|inline|mrec|mpu|skyscraper|container|wrapper|widget|module|unit|gpt|dfp|box)(?:\s|$)/;
+  function tokens(el) {
+    // Utility classes can push the commercial marker well past a short
+    // display label. Only expand the class field on a matched candidate.
+    return [el.id.slice(0,160),el.getAttribute('class')?.slice(0,1024),el.getAttribute('aria-label')?.slice(0,160),
+      el.getAttribute('data-testid')?.slice(0,160)].join(' ').replace(/([a-z])([A-Z])/g,'$1 $2')
+      .toLowerCase().replace(/[^a-z]+/g,' ').trim();
+  }
   const anti=/adblock(?:ing|ers?)?|block(?:ing|ed)?(?:our|the)?ad(?:s|vertis)|ads(?:are|havebeen)?blocked|werbeblocker|bloque(?:ur|ador)(?:de|des)?(?:pub|anunc)/;
   const request=/disabl|turn(?:it)?off|detect|allow(?:list|(?:our|the)?ads)|whitelist|pause|deactivat|preventing|unblock|(?:you|youre|youare|currently|seemtobe)using|itlookslike|is(?:on|enabled|active)|we(?:ve)?noticed|desactiv|deaktivier/;
   const support=/relyonads|ads(?:help|keep|support)|support(?:us|our|this)|free(?:access|content)|continue(?:reading|without|to(?:site|article))|access(?:our|this)content/;
@@ -143,11 +155,19 @@
     const labels=el.querySelectorAll('button,[role=button],img[alt],[aria-label]');
     for (let i=0;i<Math.min(labels.length,12);i++)
       s+=' '+(labels[i].getAttribute('aria-label') || labels[i].getAttribute('alt') || '').slice(0,100);
-    return s;
+    return s.trim();
   }
-  function disablePrompt(text) {
+  function disablePrompt(text,panel) {
     const s=text.normalize('NFKD').toLowerCase().replace(/[^a-z]/g,'');
+    if (panel && s.includes('support') && /allow(?:our)?ads(?:on|for|to)/.test(s)) {
+      const buttons=panel.querySelectorAll('button,[role=button],a[href]');
+      for (let i=0;i<Math.min(buttons.length,12);i++) {
+        const button=buttons[i];
+        if (/^allow\s+(?:our\s+)?ads\b/i.test(excerpt(button,120) || button.getAttribute('aria-label') || '')) return true;
+      }
+    }
     return anti.test(s) && (request.test(s) || support.test(s) || /(?:youare|youre)blockingads/.test(s)) ||
+      /blocker/.test(s) && /(?:support|allowlist)/.test(s) && /unlock/.test(s) && /continue/.test(s) ||
       /(?:please|continueby|to(?:continue|read))allow(?:our|the)?ads|allowads(?:onthissite|tocontinue)|allowadsonour(?:site|website)/.test(s) ||
       /(?:allow|enable|unblock)(?:our|the)?ads/.test(s) && support.test(s);
   }
@@ -301,7 +321,7 @@
       }
       if (el.matches('dialog[open]')) el.close();
       if (el.matches(':popover-open')) el.hidePopover();
-      if (kind!=='shade') notify(kind);
+      if (kind!=='shade') notify(kind==='logo'?'partner':kind);
       return true;
     }
     function restore(el) {
@@ -331,9 +351,58 @@
       if (!fields.has(key)) fields.set(key,[el.style.getPropertyValue(key),el.style.getPropertyPriority(key),value]);
       el.style.setProperty(key,value,'important');
     }
+    let lockWatch;
+    function protectScroll(el) {
+      // Some publishers lock the page after the notice has already been
+      // hidden. Watch only the two root elements for that short interval.
+      lockWatch?.();
+      let frame=0,attempts=0;
+      const roots=[document.documentElement,document.body].filter(Boolean);
+      const origin=location.href;
+      const stop=()=>{
+        watch.disconnect();
+        clearTimeout(deadline);
+        clearTimeout(settled);
+        clearTimeout(late);
+        if (frame) cancelAnimationFrame(frame);
+        lockWatch=null;
+      };
+      const inspect=()=>{
+        if (frame) return;
+        frame=requestAnimationFrame(()=>{
+          frame=0;
+          if (location.href!==origin || protectedPage() || hidden.get(el)?.kind!=='compatibility' ||
+              interaction>performance.now() || roots[1]!==document.body) return stop();
+          if (!roots.some(r=>lock.test(getComputedStyle(r).overflowY) ||
+              r===document.body && getComputedStyle(r).position==='fixed')) return;
+          if (++attempts>8) return stop();
+          unblock(el,true);
+        });
+      };
+      const watch=new MutationObserver(inspect);
+      // A later stylesheet can lock a root without an attribute mutation.
+      const settled=setTimeout(inspect,1800);
+      const late=setTimeout(inspect,5400);
+      const deadline=setTimeout(stop,8000);
+      for (const root of roots) watch.observe(root,{attributes:true,attributeFilter:['class','style']});
+      lockWatch=stop;
+    }
+    function passivePanel(panel) {
+      if (!panel.matches('[role=dialog]:not([aria-modal=true]):not(dialog):not([popover])') ||
+          panel.matches(protectedUI) || panel.querySelector(credential+',form,input') ||
+          panel.querySelector('iframe:focus') ||
+          account.test(label(panel)+' '+excerpt(panel,400))) return false;
+      const r=panel.getBoundingClientRect();
+      if (!r.width || !r.height || r.bottom<=0 || r.right<=0 ||
+          r.top>=innerHeight || r.left>=innerWidth) return true;
+      return r.width>=innerWidth*.6 && r.height<=innerHeight*.27 &&
+        (r.top<=24 || r.bottom>=innerHeight-24);
+    }
     function unblock(el,wall=false) {
       for (const panel of document.querySelectorAll(modal+',[role=alertdialog]'))
-        if (visible(panel)) return;
+        // A separate docked notice can stay visible and interactive while
+        // scrolling is restored after a confirmed ad-block interruption.
+        if (visible(panel) && !(wall && passivePanel(panel))) return false;
       if (el.parentElement) for (const other of el.parentElement.children) {
         if (other===el || !other.matches(backdrop) || !visible(other) || other.querySelector(interactive) ||
             excerpt(other,50) || getComputedStyle(other).position!=='fixed') continue;
@@ -352,10 +421,31 @@
         for (const region of document.querySelectorAll('main[inert],article[inert],[role=main][inert]'))
           if (!region.contains(el) && !region.closest('[hidden],[aria-hidden=true]')) region.removeAttribute('inert');
       }
+      return true;
     }
     // Providers may insert a nameless portal after load. Geometry selects
     // candidates only. Never dismiss on size, button count or a vendor alone.
-    const candidates=new WeakSet(),shadowPanels=new WeakSet();
+    const candidates=new WeakSet(),shadowPanels=new WeakSet(),pendingWalls=new WeakSet();
+    // Portals often exist before their styles or copy arrive. A delayed
+    // visibility change need not insert any nodes or start an animation.
+    // Recheck the panel itself, never rescan the page on a timer.
+    function watchWall(el) {
+      if (pendingWalls.has(el)) return;
+      pendingWalls.add(el);
+      const check=()=>{
+        if (document.hidden || !el.isConnected || protectedPage() || hidden.has(el)) return;
+        wall(el);
+      };
+      let frame=0;
+      const watch=new MutationObserver(()=>{
+        if (!frame && !hidden.has(el)) frame=requestAnimationFrame(()=>{frame=0;check();});
+      });
+      watch.observe(el,{subtree:true,characterData:true,attributes:true,attributeFilter:['style','hidden','class','aria-hidden']});
+      // Only suspect overlays get a short grace period for changes made
+      // by ancestor classes, a stylesheet load, or a delayed text update.
+      setTimeout(check,250);
+      setTimeout(()=>{watch.disconnect();check();},1600);
+    }
     function portal(el) {
       return cfg.compatibility && (el.parentElement===document.body && el.matches('div,aside,section,span,ins') ||
         el.matches('[role=alertdialog]') || el.hasAttribute('style') && el.style.position==='fixed' ||
@@ -372,8 +462,26 @@
       if (!/ad[\s-]*blo|block(?:ing|ed)? (?:the )?ads|allow ads|disable|support (us|our)|werbeblocker|bloque(?:ur|ador)/i.test(text)) return;
       for (let p=el.parentElement,n=0;p && p!==document.body && n<6;n++,p=p.parentElement) {
         if (p.matches(article)) break;
-        if (candidates.has(p) || wall(p)) break;
+        if (wall(p) || candidates.has(p)) break;
       }
+    }
+    function accountPanel(panel,text) {
+      if (!account.test(text)) return false;
+      // An optional login link below an ad-block request isn't a login
+      // dialog. Inputs, forms, payment wording and account headings win.
+      if (!disablePrompt(text,panel) || panel.querySelector(credential+',input,form')) return true;
+      const heading=panel.querySelector('h1,h2,h3,[role=heading]');
+      if (heading && account.test(excerpt(heading,140)) ||
+          account.test(text.replace(/\b(?:log|sign)[ -]?in\b/gi,''))) return true;
+      const controls=panel.querySelectorAll('a[href],button,[role=button]');
+      for (let i=0;i<Math.min(controls.length,12);i++) {
+        const action=controls[i];
+        if (/\b(?:log|sign)[ -]?in\b/i.test(excerpt(action,100)+' '+(action.getAttribute('aria-label') || ''))) return false;
+      }
+      // A secondary login hint may be plain text beside the actions.
+      // Require both the explicit request and the ad blocker reference.
+      return !controls.length || !/\b(?:allow|enable)\s+(?:our\s+)?ads\b/i.test(text) ||
+        !/\bad[\s-]?block(?:er|ing)?\b/i.test(text);
     }
     function wall(el) {
       if (!cfg.compatibility || el.closest(protectedUI) || el.matches('body,html,'+article)) return false;
@@ -386,12 +494,19 @@
         shadowPanels.add(panel);
         new MutationObserver(()=>{add(el);schedule();}).observe(panel,{childList:true,subtree:true});
       }
-      if (!visible(el) || performance.now()<clicked ||
-          panel.querySelector(credential+',form,input:not([type=hidden]),iframe,video,audio')) return false;
+      if (performance.now()<clicked || panel.querySelector(credential+',form,input:not([type=hidden]),iframe,video,audio')) return false;
+      if (!visible(el)) {
+        if (dialog || el.parentElement===document.body || panel.querySelector('button,[role=button]')) watchWall(el);
+        return false;
+      }
       const text=wallText(panel), name=label(el);
-      if (account.test(text) || cookie.test(text) || notice.test(name) ||
-          /captcha|challenge|security check|verify (?:you|human)|privacy settings|payment|billing/i.test(name+' '+text) ||
-          !disablePrompt(text)) return false;
+      if (accountPanel(panel,text) || cookie.test(text) || notice.test(name) ||
+          /captcha|challenge|security check|verify (?:you|human)|privacy settings|payment|billing/i.test(name+' '+text)) return false;
+      if (!disablePrompt(text,panel)) {
+        if ((dialog || el.parentElement===document.body) &&
+            (!text || text.length<140 && panel.querySelector('button,[role=button]'))) watchWall(el);
+        return false;
+      }
       if (!dialog && !named(el) && !el.matches(prompts)) {
         const r=el.getBoundingClientRect();
         if (r.width<Math.min(innerWidth*.65,240) || r.height<60 || r.bottom<0 || r.top>innerHeight ||
@@ -400,12 +515,14 @@
       }
       if (!hide(el,'compatibility')) return false;
       unblock(el,true);
+      protectScroll(el);
       return true;
     }
     function popup(el) {
       if (hidden.has(el)) {
-        if (el.querySelector(credential) || account.test(label(el)+' '+excerpt(el,250)) ||
-            hidden.get(el).kind==='compatibility' && !disablePrompt(wallText(el.shadowRoot || el))) {
+        const isWall=hidden.get(el).kind==='compatibility', root=el.shadowRoot || el;
+        const text=isWall?wallText(root):label(el)+' '+excerpt(el,250);
+        if (el.querySelector(credential) || accountPanel(root,text) || isWall && !disablePrompt(text,root)) {
           restore(el);
           restoreFlow();
         } else return;
@@ -418,7 +535,7 @@
       const name=label(el), mode=getComputedStyle(el).position;
       if (!el.matches(modal) && !['fixed','sticky','absolute'].includes(mode) &&
           !notice.test(name) && !el.hasAttribute('data-cookie-banner') && !el.hasAttribute('data-consent-banner')) return;
-      if (el.matches(modal) && flow.size) restoreFlow();
+      if (el.matches(modal) && flow.size && !passivePanel(el)) restoreFlow();
       if (performance.now()<clicked || el.querySelector(credential)) return;
       const text=excerpt(el,900), both=name+' '+text;
       if (cookie.test(text) || notice.test(name) || el.hasAttribute('data-cookie-banner') || el.hasAttribute('data-consent-banner')) {
@@ -452,11 +569,117 @@
 
     const frameLabel=/^(?:ad|advertisement|advertising|ad frame|sponsored content|anzeige|publicité|publicidad|pubblicità|publicidade|advertentie|広告|广告|廣告)$/iu;
     function adFrame(el) {
-      return el.localName==='iframe' && ['title','aria-label'].some(k=>frameLabel.test(el.getAttribute(k)?.trim() || ''));
+      if (el.localName!=='iframe') return false;
+      if (['title','aria-label'].some(k=>frameLabel.test(el.getAttribute(k)?.trim() || ''))) return true;
+      // Some inserted frames have a random suffix and no source URL. Require
+      // both an ad identifier and an independently marked slot or caption.
+      const id=tokens(el), parent=el.parentElement;
+      if (!parent || !adToken.test(id)) return false;
+      const wrapper=tokens(parent);
+      const caption=parent.previousElementSibling;
+      return adToken.test(wrapper) && (positionToken.test(id+' '+wrapper) ||
+          /\b(?:inline|banner|advertisement)\b/i.test(el.title) ||
+          caption?.matches('small,span,p') && unitBadge.test(excerpt(caption,50)));
     }
     function badge(el) {
       return el.matches('.ad-label,.advertisement-label,[data-ad-label],small') &&
         !el.firstElementChild && el.firstChild?.length<=24 && unitBadge.test(el.textContent.trim());
+    }
+    const reserved='main,article,[role=main],[role=article],[data-zap-reader],nav,form,input,select,textarea,button,[contenteditable],h1,[itemprop~=articleBody]';
+    const paidCaption=/^(?:sponsored(?: by| content)?|promoted|paid (?:post|content)|partner content|advertisement|advertising|ads?)$/i;
+    const commercialPath=/\/(?:ads?|advertisements?|sponsored|paid-content|promoted|adclick|adserver|banners?)\//i;
+    function adAsset(image,banner=false) {
+      try {
+        const url=new URL(image.currentSrc || image.src);
+        return /^https?:$/.test(url.protocol) && url.hostname!==location.hostname &&
+          (commercialPath.test(url.pathname) || banner && /(?:^|[./_-])(?:adverts?|banners?|adclick|ads)(?:[./_-]|$)/i.test(url.pathname));
+      } catch { return false; }
+    }
+    function paidUnit(el,id) {
+      if (!el.matches('a[href],article,section,aside,div,li,span,img') || el.closest(skip)) return false;
+      if (el.localName==='img') {
+        // A keyword in a photo caption or URL can be editorial. Require a
+        // linked creative with a second independent advertising signal.
+        const marked=['title','alt','aria-label'].some(k=>/^(?:ads?|advertisement|sponsored by)$/i.test(el.getAttribute(k)?.trim() || ''));
+        if (!marked && !adToken.test(id)) return false;
+        const link=el.closest('a[href]');
+        return !!link && (marked && link.hostname!==location.hostname || adAsset(el)) && !link.closest('figure,nav') &&
+          !link.querySelector('p,h1,h2,h3,article') && !excerpt(link,60);
+      }
+      const paid=commercial.test(id), sponsor=sponsorName.test(id);
+      if (!paid && !sponsor && !adToken.test(id)) return false;
+      if (el.childElementCount>20 || el.querySelector(reserved+',video,audio') ||
+          el.matches('article') && el.querySelector('p + p,[itemprop~=headline] + [itemprop~=articleBody]')) return false;
+      if (paid && /^sponsored\b/i.test(el.getAttribute('aria-label') || '') &&
+          el.querySelector('iframe') && !el.querySelector('h2,h3,p,a[href]') &&
+          (el.matches('[data-ad-placement],[data-ad-slot]') || paidCaption.test(excerpt(el,80)) ||
+           positionToken.test(id) && [...el.querySelectorAll('span,small,label')].slice(0,20)
+             .some(n=>paidCaption.test(excerpt(n,50))))) return true;
+      const link=el.closest('a[href]') || el.querySelector('a[href]');
+      if (!link || !el.querySelector('img,picture,canvas')) return false;
+      if (adToken.test(id) && el.childElementCount<=3 && !el.querySelector('h2,h3,p,figure') &&
+          el.querySelectorAll('a[href]').length===1 && el.querySelectorAll('img').length===1 &&
+          !excerpt(el,60) && adAsset(link.querySelector('img'),true)) return true;
+      if (paid && (adToken.test(id) || /(?:^| )(?:native|promo|sponsored story|sponsored post|sponsored card|paid content)(?: |$)/.test(id))) return true;
+      if (paid && /(?:^| )(?:rail|widget|module|banner|card|promotion|teaser|partner)(?: |$)/.test(id) ||
+          adToken.test(id) && !el.querySelector('h2,h3,h4,p,figure') && el.querySelectorAll('a[href]').length===1) {
+        const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+        for (let n,i=0;i<24 && (n=walker.nextNode());i++)
+          if (n.length<=36 && paidCaption.test(n.data.trim()) && !n.parentElement.closest('p,blockquote,script,style')) return true;
+      }
+      if ((sponsor || paid) && link.contains(el) && link.hostname!==location.hostname &&
+          !link.querySelector('h1,h2,h3,p,article') &&
+          (!excerpt(link,60) || paidCaption.test(excerpt(link,60)) ||
+           link.parentElement && commercial.test(tokens(link.parentElement)) && excerpt(link,100).length<80)) return true;
+      return el===link && adToken.test(id) && commercialPath.test(link.pathname);
+    }
+    function emptyUnit(el,id) {
+      const sponsorSlot=commercial.test(id) && /\b(?:inline|slot|placeholder|banner)\b/.test(id);
+      if (!el.matches('section,div,aside,ins,span,li') || el.childElementCount>16 ||
+          el.closest(skip) || !sponsorSlot && !adToken.test(id) && !/\b(?:leaderboard|billboard|mpu|mrec)\b/.test(id)) return false;
+      // Do not collapse a publisher's layout grid simply because its name
+      // includes "ads". Require a dedicated empty slot or bare ad caption.
+      if (el.querySelector(reserved+',h2,h3,h4,figure,video,audio,iframe,a[href],img,picture,object,embed,canvas,[role=button]')) return false;
+      const text=excerpt(el,160);
+      if (text && !spacerLabel.test(text) && !unitBadge.test(text)) return false;
+      if (getComputedStyle(el).backgroundImage!=='none' && !(text && /\bplaceholder\b/.test(id))) return false;
+      const dedicated=sponsorSlot || unitBadge.test(el.getAttribute('aria-label')?.trim() || '') ||
+        adToken.test(id) && (positionToken.test(id) || !!text || /\b(?:ads?|advert|adcontainer|adunit|adslot)\b/.test(id)) ||
+        /\b(?:leaderboard|billboard|mpu|mrec)\b/.test(id) && el.parentElement && adToken.test(tokens(el.parentElement));
+      return !!dedicated && el.getBoundingClientRect().height>=12;
+    }
+    function possibleUnit(el) {
+      return placementHint.test(el.id) || placementHint.test(el.className) || /sponsor/i.test(el.className) ||
+        el.hasAttribute('aria-label') && placementHint.test(el.getAttribute('aria-label')) ||
+        el.hasAttribute('data-testid') && placementHint.test(el.getAttribute('data-testid')) ||
+        el.localName==='img' && (placementHint.test(el.alt) || placementHint.test(el.title));
+    }
+    const logos=new WeakMap();
+    function sponsorLogo(el,id) {
+      if (!commercial.test(id) || !/\bheader\b/.test(id) || el.closest(skip) ||
+          el.childElementCount>4 || !el.querySelector('h2,h3') ||
+          el.querySelector(reserved+',p,figure,video,audio') || el.querySelectorAll('a[href]').length!==1) return;
+      const link=el.querySelector('a[href]');
+      if (/^https?:$/.test(link.protocol) && link.hostname!==location.hostname &&
+          !link.querySelector('h2,h3,h4') && link.querySelectorAll('img').length===1 &&
+          !excerpt(link,60)) return link;
+    }
+    function inspectUnit(el,previous) {
+      const id=tokens(el);
+      if (previous==='spacer' || previous==='partner') restore(el);
+      if (cfg.sponsored) {
+        const old=logos.get(el), link=sponsorLogo(el,id);
+        if (old && old!==link) {
+          if (hidden.get(old)?.kind==='logo') restore(old);
+          logos.delete(el);
+        }
+        if (link && hide(link,'logo')) logos.set(el,link);
+      }
+      if (cfg.sponsored && paidUnit(el,id)) {
+        hide(el,'partner');
+        return;
+      }
+      if (cfg.layout && emptyUnit(el,id)) hide(el,'spacer');
     }
     function placement(el) {
       const frame=adFrame(el);
@@ -479,7 +702,7 @@
       for (let n=0;owner && n<3;n++,owner=owner.parentElement) {
         if (!owner.matches('div,aside,section,ins,span') || owner.childElementCount>10 ||
             owner.querySelector(article+',form,h1,h2,h3,p,figure,video,button,input,[contenteditable]')) break;
-        if (!marked && !slotWrapper.test(label(owner)) && !owner.matches(adUnits) &&
+        if (!marked && !slotWrapper.test(label(owner)) && !owner.matches(adUnits) && !adToken.test(tokens(owner)) &&
             !/(?:^|[\s_-])(?:leaderboard|billboard|mrec|mpu|skyscraper|adhesion)(?:$|[\s_-])/i.test(label(owner))) continue;
         const caption=excerpt(owner,100);
         if (caption && !spacerLabel.test(caption) && !unitBadge.test(caption)) break;
@@ -487,6 +710,11 @@
         if ([...owner.querySelectorAll('iframe')].some(f=>!adFrame(f))) break;
         hide(owner,'placement');
         repair(owner);
+        if (frame && owner.parentElement?.matches('aside,div,section') &&
+            owner.parentElement.childElementCount===2 &&
+            owner.previousElementSibling?.matches('p,span,small') &&
+            unitBadge.test(owner.previousElementSibling.textContent.trim()) &&
+            !owner.previousElementSibling.querySelector(interactive)) hide(owner.parentElement,'placement');
         break;
       }
     }
@@ -544,10 +772,11 @@
           cfg.sponsored && (tag==='small' || el.className==='ad-label' || el.className==='advertisement-label') ||
           cfg.compatibility && (el.parentElement===document.body || el.hasAttribute('style') && el.style.position==='fixed' ||
             el.shadowRoot || heading(el) || candidates.has(el)) ||
-          tag==='img' && el.loading==='lazy' || hidden.has(el)) return true;
+          tag==='img' && el.loading==='lazy' || hidden.has(el) || logos.has(el)) return true;
       if (!el.hasAttributes()) return false;
       const cls=el.className, id=el.id;
-      if (panels && named(el) || dynamicName.test(cls) || dynamicName.test(id) || adName.test(cls) || adName.test(id)) return true;
+      if (panels && named(el) || dynamicName.test(cls) || dynamicName.test(id) || adName.test(cls) || adName.test(id) ||
+          (cfg.layout || cfg.sponsored) && possibleUnit(el)) return true;
       if (el.attributes.length<=(cls ? 1 : 0)+(id ? 1 : 0)) return false;
       return el.getAttributeNames().some(k=>attributeName.test(k) || adAttr.test(k));
     }
@@ -557,6 +786,8 @@
       if (cfg.compatibility && heading(el)) nearWall(el);
       if (previous==='layout' || previous==='sponsored' && !el.matches(promotions)) restore(el);
       if (cfg.sponsored && el.matches(promotions)) sponsor(el);
+      if ((cfg.sponsored || cfg.layout) && (previous==='spacer' || previous==='partner' || logos.has(el) ||
+          !hidden.has(el) && possibleUnit(el))) inspectUnit(el,previous);
       if (cfg.sponsored && (el.localName==='iframe' || previous==='placement' || el.matches(adUnits) || badge(el))) placement(el);
       if (cfg.layout && el.matches(slots)) repair(el);
       if (panels && (named(el) || el.matches(prompts) || previous==='compatibility' || portal(el))) popup(el);
@@ -571,16 +802,20 @@
 
     // Inspect each added subtree once. A busy feed must not monopolize a
     // frame. Yield at short intervals and leave no timer running on idle tabs.
-    const queue=new Set();
+    const queue=new Set(),single=new Set();
     let frame, walker;
     function scan() {
       frame=0;
       if (document.hidden) return;
       const until=performance.now()+3;
       let visited=0;
-      while (walker || queue.size) {
+      while (walker || queue.size || single.size) {
         let node;
-        if (walker) {
+        if (single.size) {
+          node=single.values().next().value;
+          single.delete(node);
+          if (!node.isConnected || queue.has(node)) continue;
+        } else if (walker) {
           node=walker.nextNode();
           if (!node) { walker=null; continue; }
         } else {
@@ -595,35 +830,38 @@
       schedule();
     }
     function schedule() {
-      if (!frame && (walker || queue.size) && !document.hidden) frame=requestAnimationFrame(scan);
+      if (!frame && (walker || queue.size || single.size) && !document.hidden) frame=requestAnimationFrame(scan);
     }
-    function add(el) {
+    function add(el,deep=false) {
       if (!(el instanceof HTMLElement) || queue.has(document) || queue.has(el)) return;
-      if (queue.size>=1024) {queue.clear();queue.add(document);return;}
-      if (!queue.has(el.parentElement)) queue.add(el);
+      if (queue.size+single.size>=1024) {queue.clear();single.clear();queue.add(document);return;}
+      // A class, visibility or label change on a container does not make
+      // thousands of old descendants new. Traverse only newly added trees.
+      if (!queue.has(el.parentElement)) (deep?queue:single).add(el);
     }
     const observer=new MutationObserver(records=>{
       for (const rec of records) {
         const el=rec.target;
+        if (hidden.get(el)?.kind==='logo') add(el.parentElement?.closest('[class*="sponsor" i],[id*="sponsor" i]'));
         if (rec.type==='attributes') {
           if (potential(el)) add(el);
         } else {
           if (el instanceof HTMLElement && el!==document.body && el!==document.documentElement) {
             if (hidden.has(el) || candidates.has(el) || el.matches(wallUI+',.modal,.popup,'+feed) ||
-                cfg.sponsored && el.matches(adUnits)) add(el);
+                cfg.sponsored && el.matches(adUnits) || (cfg.layout || cfg.sponsored) && possibleUnit(el)) add(el);
             else if (el.localName==='span' || el.localName==='strong' || el.localName==='button') {
               const card=el.closest(feed+','+modal+',.modal,.popup');
               if (card) add(card);
             }
-            if (cfg.compatibility) {
+            if (cfg.compatibility || cfg.sponsored || cfg.layout) {
               let p=el.parentElement;
               for (let i=0;i<5 && p && p!==document.body;i++,p=p.parentElement)
-                if (candidates.has(p) || hidden.get(p)?.kind==='compatibility') {add(p);break;}
+                if (candidates.has(p) || hidden.has(p)) {add(p);break;}
             }
           }
           for (const child of rec.addedNodes) {
             if (child.nodeType!==1) continue;
-            if (child.firstElementChild || potential(child)) add(child);
+            if (child.firstElementChild || potential(child)) add(child,true);
           }
         }
         if (queue.has(document)) break;
@@ -632,21 +870,29 @@
     });
     function init() {
       observer.observe(document,{subtree:true,childList:true,attributes:true,
-        attributeFilter:['class','open','role','aria-modal','hidden','data-sponsored','data-promoted','aria-label','title','data-advertisement','data-ad-type','data-text-ad','data-freestar-ad','data-ad-position']});
+        attributeFilter:['class','id','open','role','aria-modal','hidden','data-sponsored','data-promoted','aria-label','title','alt','data-advertisement','data-ad-type','data-text-ad','data-freestar-ad','data-ad-position']});
       queue.add(document);
       schedule();
     }
     if (document.readyState==='loading') document.addEventListener('DOMContentLoaded',init,{once:true});
     else init();
     document.addEventListener('visibilitychange',schedule);
+    if (cfg.sponsored) document.addEventListener('load',event=>{
+      const e=event.target;
+      if (!(e instanceof HTMLImageElement || e instanceof HTMLIFrameElement)) return;
+      if (possibleUnit(e) || e.localName==='iframe' && adFrame(e)) add(e);
+      for (let p=e.parentElement,n=0;p && p!==document.body && n<4;n++,p=p.parentElement)
+        if (possibleUnit(p)) add(p);
+      schedule();
+    },true);
     function reveal(ev) {
       if (ev.target instanceof HTMLElement && (named(ev.target) || ev.target.matches(prompts) || portal(ev.target))) {
         add(ev.target);
         schedule();
       }
     }
-    document.addEventListener('transitionstart',reveal,true);
-    document.addEventListener('animationstart',reveal,true);
+    for (const event of ['transitionstart','animationstart','transitionend','animationend'])
+      document.addEventListener(event,reveal,true);
   }
   globalThis.ZapWeb=Object.freeze({defaults,start,networkRules,cleanURL});
 })();

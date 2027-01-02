@@ -45,7 +45,7 @@ If system filtering prevents playback, enable **Streaming compatibility** in Zap
 
 ## Coverage and verification
 
-[Safari’s declarative content blocker](https://developer.apple.com/documentation/safariservices/creating-a-content-blocker) is separate from Chrome and Firefox’s interactive picker. Version 0.8.1 contains 65,410 static rules.
+[Safari’s declarative content blocker](https://developer.apple.com/documentation/safariservices/creating-a-content-blocker) is separate from Chrome and Firefox’s interactive picker. Version 0.8.2 contains 65,410 static rules.
 
 * 13,332 exact ad hosts use the shared expanded pack.
 * 51,699 third-party domain filters cover listed hosts and their subdomains.

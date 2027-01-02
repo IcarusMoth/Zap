@@ -12,7 +12,7 @@ struct UpdateChecks {
         let worker = app.appendingPathComponent("Contents/MacOS/ZapDNS")
         let folder = home.appendingPathComponent("Library/Application Support/Zap/Updates")
         let filters = folder.appendingPathComponent("filters-1777777777")
-        let package = folder.appendingPathComponent("Zap-0.8.1-macOS-Universal.pkg")
+        let package = folder.appendingPathComponent("Zap-0.8.2-macOS-Universal.pkg")
         let response = worker.deletingLastPathComponent().appendingPathComponent("response")
         try fm.createDirectory(at:filters, withIntermediateDirectories:true)
         try fm.createDirectory(at:worker.deletingLastPathComponent(), withIntermediateDirectories:true)
@@ -67,7 +67,7 @@ struct UpdateChecks {
         let pkg = Data("synthetic package\n".utf8)
         try pkg.write(to:package)
         for list in Automatic.Update.List.allCases {try body.write(to:filters.appendingPathComponent(list.filename))}
-        let fields = ["ok","1777777777","0.8.1",HostRules.digest(pkg)] +
+        let fields = ["ok","1777777777","0.8.2",HostRules.digest(pkg)] +
             Array(repeating:HostRules.digest(body), count:4) + ["1777777778"]
         func line(_ parts:[String]) -> Data {Data((parts.joined(separator:"\t") + "\n").utf8)}
         func parse(_ data:Data) -> UpdateReport? { UpdateReport(data,current:client.current,folder:folder) }
@@ -85,7 +85,7 @@ struct UpdateChecks {
             precondition(parse(line([state] + Array(repeating:"-", count:8)))?.state.rawValue == state)
         }
         for (index,text) in [(0,"OK"),(1,"../../test"),(1,"-"),(2,"0.7.0"),(2,"0.6.9"),(2,"0.08.0"),
-                             (2,"0.8.1;echo"),(2,"0.8.1-beta"),(2,"1.10000.1"),(3,"-"),(5,"X"),(8,"-1")] {
+                             (2,"0.8.2;echo"),(2,"0.8.2-beta"),(2,"1.10000.1"),(3,"-"),(5,"X"),(8,"-1")] {
             var broken = fields
             broken[index] = text
             precondition(parse(line(broken)) == nil)
@@ -166,7 +166,7 @@ struct UpdateChecks {
             fi
             return 0
         }
-        simulate_version() { if [ "$MODE" = old ]; then echo 0.7.0; else echo 0.8.1; fi; }
+        simulate_version() { if [ "$MODE" = old ]; then echo 0.7.0; else echo 0.8.2; fi; }
         """# + "\n" + bodyScript
         try fm.createDirectory(at:home.appendingPathComponent("Applications/Zap for Safari.app"), withIntermediateDirectories:true)
         func simulate(_ mode:String,_ expected:String) throws {

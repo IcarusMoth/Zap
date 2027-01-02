@@ -8,7 +8,7 @@ python3 -B tools/windows-installer/build.py
 python3 -B tools/windows-installer/build.py --verify-only
 ```
 
-The build reads the Windows and Chromium ZIPs, Firefox XPI and SHA-256 list under `dist`, plus the browser setup guide under `tools/installer`. It writes `dist/Installers/Zap-0.8.1-Windows-x64-Setup.exe` only after checking the generated installer. Verification alone requires Python and 7-Zip. It checks the input digests, native program architecture, embedded digest pins, add-on IDs, installer and uninstaller CRCs, unpacked files and the uninstaller’s own DNS manager.
+The build reads the Windows and Chromium ZIPs, Firefox XPI and SHA-256 list under `dist`, plus the browser setup guide under `tools/installer`. It writes `dist/Installers/Zap-0.8.2-Windows-x64-Setup.exe` only after checking the generated installer. Verification alone requires Python and 7-Zip. It checks the input digests, native program architecture, embedded digest pins, add-on IDs, installer and uninstaller CRCs, unpacked files and the uninstaller’s own DNS manager.
 
 The initial build used Go 1.27.4, LLVM-MinGW 20261215 UCRT, NSIS 3.13 and 7-Zip 26.06. The temporary macOS Homebrew compiler and test bottles were SHA-256 checked against Homebrew metadata.
 
